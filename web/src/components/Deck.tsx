@@ -1,0 +1,344 @@
+import { useState, useCallback, useEffect, useRef } from 'react'
+import type { HotCue, Track } from '../types'
+import { BeatGrid } from './BeatGrid'
+import type { useDeckAudio } from '../hooks/useAudio'
+
+type AudioHandle = ReturnType<typeof useDeckAudio>
+
+export interface DeckLiveState {
+  anchorSec: number
+  beatInterval: number
+  isPlaying: boolean
+  currentSec: () => number
+}
+
+interface DeckProps {
+  label: string
+  track: Track | null
+  audio: AudioHandle
+  targetBpm?: number
+  selectedHotcue: number
+  onHotcueChange: (n: number) => void
+  otherPlayheadSec?: number
+  isDeckA?: boolean
+  /** bars before hotcue to start playback (also determines BeatGrid zoom window) */
+  previewBars?: number
+  /** seconds offset from anchor of the other deck (for bar-level sync) */
+  syncOffsetSec?: number
+  /** called every RAF frame with this deck's playhead offset from anchor */
+  onSyncOffset?: (offsetSec: number) => void
+  /** this deck writes its live state here each render so the other deck can read it */
+  liveRef?: React.MutableRefObject<DeckLiveState | null>
+  /** other deck's live state ref — used for bar-level sync on play */
+  otherLiveRef?: React.MutableRefObject<DeckLiveState | null>
+}
+
+function formatTime(sec: number): string {
+  const m = Math.floor(sec / 60)
+  const s = Math.floor(sec % 60)
+  return `${m}:${String(s).padStart(2, '0')}`
+}
+
+export function Deck({
+  label,
+  track,
+  audio,
+  targetBpm,
+  selectedHotcue,
+  onHotcueChange,
+  otherPlayheadSec,
+  isDeckA = false,
+  previewBars = 4,
+  syncOffsetSec,
+  onSyncOffset,
+  liveRef,
+  otherLiveRef,
+}: DeckProps) {
+  const [isPlaying, setIsPlaying] = useState(false)
+  const [playheadSec, setPlayheadSec] = useState(0)
+  const [isLooping, setIsLooping] = useState(false)
+  const [volume, setVolume] = useState(1.0)
+  const { isLoading } = audio
+  const rafRef = useRef<number | null>(null)
+  const loopRef = useRef<{ start: number; end: number } | null>(null)
+  const volumeRef = useRef(1.0)
+  const onSyncOffsetRef = useRef(onSyncOffset)
+  useEffect(() => { onSyncOffsetRef.current = onSyncOffset }, [onSyncOffset])
+
+  // Refs for beat-coarsening (kept in sync with derived values)
+  const beatIntervalRef = useRef(1)
+  const anchorSecRef = useRef(0)
+  const prevBeatIdxRef = useRef<number | null>(null)
+
+  // Keep playhead in sync with audio element via requestAnimationFrame
+  // setPlayheadSec / onSyncOffset are throttled to beat boundaries to prevent
+  // 60fps React re-renders propagating up through App to both Deck components.
+  useEffect(() => {
+    if (!isPlaying) {
+      if (rafRef.current != null) cancelAnimationFrame(rafRef.current)
+      return
+    }
+    const tick = () => {
+      const t = audio.currentTimeSec()
+      const loop = loopRef.current
+      if (loop != null && t >= loop.end) {
+        // Loop-back: always fire immediately
+        audio.seekTo(loop.start)
+        setPlayheadSec(loop.start)
+        prevBeatIdxRef.current = null
+      } else {
+        // Only update state when beat index changes
+        const bi = beatIntervalRef.current
+        const idx = bi > 0 ? Math.floor((t - anchorSecRef.current) / bi) : null
+        if (idx !== prevBeatIdxRef.current) {
+          prevBeatIdxRef.current = idx
+          setPlayheadSec(t)
+        }
+      }
+      rafRef.current = requestAnimationFrame(tick)
+    }
+    rafRef.current = requestAnimationFrame(tick)
+    return () => {
+      if (rafRef.current != null) cancelAnimationFrame(rafRef.current)
+    }
+  }, [isPlaying, audio])
+
+  const playbackRate = track && targetBpm ? targetBpm / track.bpm : 1.0
+
+  const selectedCue: HotCue | undefined = track?.hot_cues.find(
+    (c) => c.hotcue === selectedHotcue,
+  )
+
+  const anchorSec = track?.hot_cues[0]?.position_sec ?? 0
+
+  // Update refs inline (not in useEffect) to avoid triggering extra renders
+  anchorSecRef.current = anchorSec
+  const bpm = (track?.bpm ?? 0) * playbackRate
+  beatIntervalRef.current = bpm > 0 ? 60.0 / bpm : 1
+
+  // Expose live state to the other deck
+  if (liveRef) {
+    liveRef.current = {
+      anchorSec,
+      beatInterval: beatIntervalRef.current,
+      isPlaying,
+      currentSec: audio.currentTimeSec,
+    }
+  }
+
+  /** Snap offsetSec to align bar boundaries with the other playing deck */
+  const barSyncOffset = useCallback((rawOffsetSec: number): number => {
+    const other = otherLiveRef?.current
+    if (!other?.isPlaying || beatIntervalRef.current <= 0) return rawOffsetSec
+    const tOther = other.currentSec()
+    const phaseBeats = ((tOther - other.anchorSec) / other.beatInterval) % 4
+    // beats remaining until other deck's next bar (if already at boundary, wait 4 more beats)
+    const beatsToNextBar = phaseBeats < 0.01 ? 4 : (4 - phaseBeats)
+    const barIntervalB = beatIntervalRef.current * 4
+    // nearest bar boundary of this deck at or after rawOffsetSec
+    const barBoundaryB = anchorSecRef.current +
+      Math.ceil((rawOffsetSec - anchorSecRef.current) / barIntervalB) * barIntervalB
+    // step back so we arrive at barBoundaryB exactly when other reaches its next bar
+    return Math.max(0, barBoundaryB - beatsToNextBar * beatIntervalRef.current)
+  }, [otherLiveRef])
+
+  const playFromCue = useCallback(
+    (cue?: HotCue) => {
+      if (!track) return
+      const targetCue = cue ?? selectedCue
+      const beatsPerBar = 4
+      const rawOffset = targetCue
+        ? Math.max(
+            0,
+            targetCue.position_sec -
+              (previewBars * beatsPerBar * 60.0) / track.bpm,
+          )
+        : 0
+      const offsetSec = barSyncOffset(rawOffset)
+      audio.play(offsetSec, playbackRate, volumeRef.current)
+      setPlayheadSec(offsetSec)
+      setIsPlaying(true)
+    },
+    [track, selectedCue, audio, playbackRate, previewBars, barSyncOffset],
+  )
+
+  const playFromSeek = useCallback(
+    (sec: number) => {
+      const offsetSec = barSyncOffset(sec)
+      audio.play(offsetSec, playbackRate, volumeRef.current)
+      setPlayheadSec(offsetSec)
+      setIsPlaying(true)
+    },
+    [audio, playbackRate, barSyncOffset],
+  )
+
+  const stop = useCallback(() => {
+    // Notify parent of last known position (used as centerSec for the other deck while stopped)
+    onSyncOffsetRef.current?.(audio.currentTimeSec())
+    audio.stop()
+    setIsPlaying(false)
+    loopRef.current = null
+    setIsLooping(false)
+  }, [audio])
+
+  const toggleLoop = useCallback(() => {
+    if (!track) return
+    if (isLooping) {
+      loopRef.current = null
+      setIsLooping(false)
+    } else {
+      const cuePos = selectedCue?.position_sec ?? anchorSec
+      const rawLoopStart = Math.max(0, cuePos - (previewBars * 4 * 60) / track.bpm)
+      loopRef.current = { start: rawLoopStart, end: cuePos }
+      setIsLooping(true)
+      if (!isPlaying) {
+        const loopStart = barSyncOffset(rawLoopStart)
+        audio.play(loopStart, playbackRate, volumeRef.current)
+        setPlayheadSec(loopStart)
+        setIsPlaying(true)
+      }
+    }
+  }, [track, isLooping, isPlaying, selectedCue, anchorSec, previewBars, audio, playbackRate, barSyncOffset])
+
+  const handleVolumeChange = useCallback((v: number) => {
+    setVolume(v)
+    volumeRef.current = v
+    audio.setGain(v)
+  }, [audio])
+
+  return (
+    <div className='flex gap-3 p-3 bg-[#1e1e2e] border border-[#313244] rounded-lg min-w-0 items-stretch'>
+      {/* Left column: info + controls (20%) */}
+      <div className='flex flex-col gap-1.5 w-1/5 shrink-0 min-w-0'>
+        {/* Label row */}
+        <div className='flex items-center gap-2'>
+          <span
+            className={`text-xs font-bold px-2 py-0.5 rounded ${
+              isDeckA ? 'bg-blue-600 text-white' : 'bg-amber-500 text-black'
+            }`}
+          >
+            {label}
+          </span>
+          {track && (
+            <span className='text-xs text-[#6c7086]'>
+              {formatTime(track.duration)}
+            </span>
+          )}
+        </div>
+
+        {!track ? (
+          <div className='flex items-center justify-center h-20 text-[#6c7086] text-sm'>
+            トラック未選択
+          </div>
+        ) : (
+          <>
+            {/* Track info */}
+            <div className='min-w-0'>
+              <p className='font-semibold text-sm text-[#cdd6f4] truncate'>
+                {track.title}
+              </p>
+              <p className='text-xs text-[#6c7086] truncate'>
+                {track.artist ?? '—'}
+              </p>
+              <div className='flex flex-wrap gap-2 mt-0.5 text-xs text-[#89b4fa]'>
+                <span>{track.bpm.toFixed(1)} BPM</span>
+                {targetBpm && targetBpm !== track.bpm && (
+                  <span className='text-[#f9e2af]'>
+                    →{targetBpm.toFixed(1)} (
+                    {((targetBpm / track.bpm - 1) * 100).toFixed(1)}%)
+                  </span>
+                )}
+                {track.key && <span>{track.key}</span>}
+              </div>
+            </div>
+
+            {/* HotCue selector */}
+            <div className='flex flex-wrap gap-1'>
+              {track.hot_cues.map((cue) => (
+                <button
+                  key={cue.hotcue}
+                  onClick={() => {
+                    onHotcueChange(cue.hotcue)
+                    playFromCue(cue)
+                  }}
+                  className={`px-2 py-0.5 text-xs rounded font-mono transition-colors ${
+                    cue.hotcue === selectedHotcue
+                      ? 'bg-[#89b4fa] text-[#1e1e2e]'
+                      : 'bg-[#313244] text-[#cdd6f4] hover:bg-[#45475a]'
+                  }`}
+                  title={`${cue.cue_type} @ ${cue.position_sec.toFixed(2)}s`}
+                >
+                  H{cue.hotcue}
+                  <span className='ml-1 text-[10px] opacity-60'>
+                    {formatTime(cue.position_sec)}
+                  </span>
+                </button>
+              ))}
+            </div>
+
+            {/* Controls: play/stop + loop + volume */}
+            <div className='flex flex-wrap gap-1.5 items-center mt-auto'>
+              <button
+                onClick={isPlaying ? stop : () => playFromCue()}
+                disabled={isLoading}
+                className={`px-2 py-1 text-xs rounded font-semibold transition-colors ${
+                  isLoading
+                    ? 'bg-[#45475a] text-[#6c7086] cursor-wait'
+                    : isPlaying
+                      ? 'bg-[#f38ba8] text-[#1e1e2e]'
+                      : 'bg-[#a6e3a1] text-[#1e1e2e]'
+                }`}
+              >
+                {isLoading ? '⏳' : isPlaying ? '■' : '▶'}
+              </button>
+              <button
+                onClick={toggleLoop}
+                className={`px-2 py-1 text-xs rounded font-semibold transition-colors ${
+                  isLooping
+                    ? 'bg-[#f9e2af] text-[#1e1e2e]'
+                    : 'bg-[#313244] text-[#6c7086] hover:bg-[#45475a] hover:text-[#cdd6f4]'
+                }`}
+                title={`${previewBars}小節ループ`}
+              >
+                ↺{previewBars}
+              </button>
+              <input
+                type='range' min={0} max={1.5} step={0.05}
+                value={volume}
+                onChange={(e) => handleVolumeChange(Number(e.target.value))}
+                className='flex-1 min-w-0 h-1 accent-[#89b4fa]'
+                title={`音量 ${Math.round(volume * 100)}%`}
+              />
+            </div>
+          </>
+        )}
+      </div>
+      {/* end left column */}
+
+      {/* Right column: BeatGrid (remaining width) */}
+      <div className='flex-1 min-w-0'>
+        {track && (
+          <BeatGrid
+            duration={track.duration}
+            bpm={track.bpm * playbackRate}
+            anchorSec={anchorSec}
+            hotCues={track.hot_cues}
+            playheadSec={playheadSec}
+            playheadBSec={otherPlayheadSec}
+            beginHotcue={isDeckA ? undefined : selectedHotcue}
+            endHotcue={isDeckA ? selectedHotcue : undefined}
+            onSeek={playFromSeek}
+            centerSec={
+              isPlaying
+                ? playheadSec
+                : syncOffsetSec != null
+                  ? anchorSec + syncOffsetSec
+                  : selectedCue?.position_sec
+            }
+            viewBars={previewBars}
+          />
+        )}
+      </div>
+    </div>
+  )
+}
