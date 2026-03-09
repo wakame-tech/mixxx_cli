@@ -1,3 +1,4 @@
+import { useMemo } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { fetchPlaylists } from './api'
 import { useStore } from './store'
@@ -17,6 +18,11 @@ export default function App() {
     queryKey: ['playlists'],
     queryFn: fetchPlaylists,
   })
+
+  const filteredPlaylists = useMemo(
+    () => playlists.filter((pl) => !/^\d{4}-\d{2}-\d{2}/.test(pl.name)),
+    [playlists],
+  )
 
   return (
     <div className='flex flex-col h-screen bg-[#11111b] text-[#cdd6f4] overflow-hidden'>
@@ -54,13 +60,11 @@ export default function App() {
           className='bg-[#313244] rounded px-2 py-0.5 text-xs text-[#cdd6f4] focus:outline-none focus:ring-1 focus:ring-[#89b4fa]'
         >
           <option value=''>全ライブラリ</option>
-          {playlists
-            .filter((pl) => !/^\d{4}-\d{2}-\d{2}/.test(pl.name))
-            .map((pl) => (
-              <option key={pl.id} value={pl.id}>
-                {pl.name}
-              </option>
-            ))}
+          {filteredPlaylists.map((pl) => (
+            <option key={pl.id} value={pl.id}>
+              {pl.name}
+            </option>
+          ))}
         </select>
       </header>
 

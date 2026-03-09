@@ -338,9 +338,14 @@ const TrackStrip = memo(function TrackStrip({
   const totalSegments = t.bpm > 0 ? Math.ceil(t.duration / barGroupSec) : 0
   const currentSegment = isPlaying ? Math.floor(localSec / barGroupSec) : -1
   const currentCueHotcue = isPlaying
-    ? [...t.hot_cues]
-        .filter((c) => c.position_sec <= localSec)
-        .sort((a, b) => b.position_sec - a.position_sec)[0]?.hotcue
+    ? t.hot_cues.reduce<{ hotcue: number; position_sec: number } | undefined>(
+        (best, c) =>
+          c.position_sec <= localSec &&
+          (best === undefined || c.position_sec > best.position_sec)
+            ? c
+            : best,
+        undefined,
+      )?.hotcue
     : undefined
 
   const segHotcue = useMemo(() => {
@@ -353,7 +358,8 @@ const TrackStrip = memo(function TrackStrip({
       const distOld = existing
         ? Math.abs(existing.sec - clamped * barGroupSec)
         : Infinity
-      if (distNew < distOld) m.set(clamped, { hotcue: cue.hotcue, sec: cue.position_sec })
+      if (distNew < distOld)
+        m.set(clamped, { hotcue: cue.hotcue, sec: cue.position_sec })
     }
     return m
   }, [t.hot_cues, barGroupSec, totalSegments])
@@ -534,19 +540,30 @@ export const CandidateList = memo(function CandidateList() {
   const slot1 = usePlaybackSlot()
   const slot2 = usePlaybackSlot()
 
+  // Refs for stable callbacks — updated synchronously each render so callbacks
+  // always read the latest slot state without re-creating on every beat tick
+  const slot1Ref = useRef(slot1)
+  slot1Ref.current = slot1
+  const slot2Ref = useRef(slot2)
+  slot2Ref.current = slot2
+
   // Grid width: number of bars per strip segment and bar-sync unit (1/2/4/8)
   const [gridBars, setGridBars] = useState<1 | 2 | 4 | 8>(4)
 
   // Which slot is this track on? Returns slot object or null
+  // Uses refs so this callback is stable and does not recreate on every beat tick
   const getSlot = useCallback(
     (trackId: number, location: string | null | undefined) => {
-      if (slot1.track?.id === trackId && slot1.track?.location === location)
-        return { slot: slot1, idx: 1 }
-      if (slot2.track?.id === trackId && slot2.track?.location === location)
-        return { slot: slot2, idx: 2 }
+      const s1 = slot1Ref.current
+      const s2 = slot2Ref.current
+      if (s1.track?.id === trackId && s1.track?.location === location)
+        return { slot: s1, idx: 1 as const }
+      if (s2.track?.id === trackId && s2.track?.location === location)
+        return { slot: s2, idx: 2 as const }
       return null
     },
-    [slot1, slot2],
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [],
   )
 
   // Snap rawSec of newTrack to align with otherSlot's next bar boundary
@@ -580,16 +597,19 @@ export const CandidateList = memo(function CandidateList() {
         Math.ceil((rawSec - selfAnchor) / selfBarInterval) * selfBarInterval
       return Math.max(0, selfBarBoundary - beatsToNextBar * selfBeatInterval)
     },
-    [slot1, slot2, gridBars], // eslint-disable-line react-hooks/exhaustive-deps
+    [gridBars],
   )
 
   // Assign a free (or oldest) slot for a new track
+  // Uses refs so this callback (and previewPlay) is stable across beat renders
   const assignSlot = useCallback(
     (track: Track, sec: number) => {
+      const s1 = slot1Ref.current
+      const s2 = slot2Ref.current
       const existing = getSlot(track.id, track.location)
       if (existing) {
         // Re-play in the same slot (seek / segment click) — apply bar sync with other slot
-        const otherSlot = existing.idx === 1 ? slot2 : slot1
+        const otherSlot = existing.idx === 1 ? s2 : s1
         const syncedSec = calcBarSyncSec(
           sec,
           track,
@@ -600,34 +620,34 @@ export const CandidateList = memo(function CandidateList() {
         setLastBpm(track.bpm * existing.slot.playbackRate)
         return
       }
-      if (!slot1.isPlaying) {
+      if (!s1.isPlaying) {
         // Slot1 free — if slot2 is playing, adjust slot1 to match slot2's effective BPM
         const rate =
-          slot2.isPlaying && slot2.track
-            ? (slot2.track.bpm * slot2.playbackRate) / track.bpm
+          s2.isPlaying && s2.track
+            ? (s2.track.bpm * s2.playbackRate) / track.bpm
             : 1.0
-        const syncedSec = calcBarSyncSec(sec, track, rate, slot2)
-        slot1.play(track, syncedSec, rate)
+        const syncedSec = calcBarSyncSec(sec, track, rate, s2)
+        s1.play(track, syncedSec, rate)
         setLastBpm(track.bpm * rate)
-      } else if (!slot2.isPlaying) {
+      } else if (!s2.isPlaying) {
         // Slot2 free — new track2 plays at 1.0, slot1 adjusts to match track2's BPM
-        const newRate1 = slot1.track ? track.bpm / slot1.track.bpm : 1.0
-        slot1.changeRate(newRate1)
-        const syncedSec = calcBarSyncSec(sec, track, 1.0, slot1)
-        slot2.play(track, syncedSec, 1.0)
+        const newRate1 = s1.track ? track.bpm / s1.track.bpm : 1.0
+        s1.changeRate(newRate1)
+        const syncedSec = calcBarSyncSec(sec, track, 1.0, s1)
+        s2.play(track, syncedSec, 1.0)
         setLastBpm(track.bpm)
       } else {
         // Both occupied — replace slot1; match slot2's effective BPM, bar-sync on slot2
         const rate =
-          slot2.isPlaying && slot2.track
-            ? (slot2.track.bpm * slot2.playbackRate) / track.bpm
+          s2.isPlaying && s2.track
+            ? (s2.track.bpm * s2.playbackRate) / track.bpm
             : 1.0
-        const syncedSec = calcBarSyncSec(sec, track, rate, slot2)
-        slot1.play(track, syncedSec, rate)
+        const syncedSec = calcBarSyncSec(sec, track, rate, s2)
+        s1.play(track, syncedSec, rate)
         setLastBpm(track.bpm * rate)
       }
     },
-    [getSlot, slot1, slot2],
+    [getSlot, calcBarSyncSec],
   )
 
   const previewPlay = useCallback(
@@ -637,6 +657,13 @@ export const CandidateList = memo(function CandidateList() {
 
   const { deckA, setDeckA, bpmRange, searchQuery, candidatePlaylistId } =
     useStore()
+
+  // Debounce search query for API requests — prevents a new fetch on every keystroke
+  const [debouncedQuery, setDebouncedQuery] = useState(searchQuery)
+  useEffect(() => {
+    const id = setTimeout(() => setDebouncedQuery(searchQuery), 300)
+    return () => clearTimeout(id)
+  }, [searchQuery])
 
   // Last-started effective BPM — persists after stop, used as candidate filter reference
   const [lastBpm, setLastBpm] = useState(128)
@@ -679,12 +706,12 @@ export const CandidateList = memo(function CandidateList() {
   })
 
   const { data: libraryTracks = [], isLoading: isLoadingLibrary } = useQuery({
-    queryKey: ['library', bpmRange, Math.round(baseBpm), searchQuery],
+    queryKey: ['library', bpmRange, Math.round(baseBpm), debouncedQuery],
     queryFn: () =>
       fetchLibrary({
         bpm_min: baseBpm * (1 - bpmRange / 100),
         bpm_max: baseBpm * (1 + bpmRange / 100),
-        q: searchQuery || undefined,
+        q: debouncedQuery || undefined,
       }),
     enabled: candidatePlaylistId == null,
     staleTime: 60_000,

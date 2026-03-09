@@ -1,4 +1,4 @@
-import { useMemo, useState, useEffect } from 'react'
+import { useMemo, useState, useEffect, memo } from 'react'
 import type { HotCue } from '../types'
 
 interface BeatGridProps {
@@ -34,7 +34,7 @@ function snapToBeat(
   return anchorSec + Math.round((sec - anchorSec) / beatInterval) * beatInterval
 }
 
-export function BeatGrid({
+export const BeatGrid = memo(function BeatGrid({
   duration,
   bpm,
   anchorSec,
@@ -222,4 +222,4 @@ export function BeatGrid({
       )}
     </div>
   )
-}
+})
