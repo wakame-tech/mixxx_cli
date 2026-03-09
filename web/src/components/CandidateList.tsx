@@ -217,13 +217,14 @@ export const CandidateList = memo(function CandidateList() {
           : 1
       const otherAnchor = otherSlot.track.hot_cues[0]?.position_sec ?? 0
       const tOther = otherSlot.currentTimeSec()
-      const phaseBeats = ((tOther - otherAnchor) / otherBeatInterval) % 4
-      const beatsToNextBar = phaseBeats < 0.01 ? 4 : 4 - phaseBeats
+      // 4小節 = 16拍 単位で同期
+      const phaseBeats = ((tOther - otherAnchor) / otherBeatInterval) % 16
+      const beatsToNextBar = phaseBeats < 0.01 ? 16 : 16 - phaseBeats
 
       const selfBeatInterval =
         newTrack.bpm > 0 ? 60.0 / (newTrack.bpm * newRate) : 1
       const selfAnchor = newTrack.hot_cues[0]?.position_sec ?? 0
-      const selfBarInterval = selfBeatInterval * 4
+      const selfBarInterval = selfBeatInterval * 16
       const selfBarBoundary =
         selfAnchor +
         Math.ceil((rawSec - selfAnchor) / selfBarInterval) * selfBarInterval
@@ -237,8 +238,15 @@ export const CandidateList = memo(function CandidateList() {
     (track: Track, sec: number) => {
       const existing = getSlot(track.id)
       if (existing) {
-        // Re-play in the same slot (seek / segment click), keep current rate
-        existing.slot.play(track, sec, existing.slot.playbackRate)
+        // Re-play in the same slot (seek / segment click) — apply bar sync with other slot
+        const otherSlot = existing.idx === 1 ? slot2 : slot1
+        const syncedSec = calcBarSyncSec(
+          sec,
+          track,
+          existing.slot.playbackRate,
+          otherSlot,
+        )
+        existing.slot.play(track, syncedSec, existing.slot.playbackRate)
         setLastBpm(track.bpm * existing.slot.playbackRate)
         return
       }
@@ -259,9 +267,14 @@ export const CandidateList = memo(function CandidateList() {
         slot2.play(track, syncedSec, 1.0)
         setLastBpm(track.bpm)
       } else {
-        // Both occupied — replace slot1 at natural rate, slot2 keeps its rate
-        slot1.play(track, sec, 1.0)
-        setLastBpm(track.bpm)
+        // Both occupied — replace slot1; match slot2's effective BPM, bar-sync on slot2
+        const rate =
+          slot2.isPlaying && slot2.track
+            ? (slot2.track.bpm * slot2.playbackRate) / track.bpm
+            : 1.0
+        const syncedSec = calcBarSyncSec(sec, track, rate, slot2)
+        slot1.play(track, syncedSec, rate)
+        setLastBpm(track.bpm * rate)
       }
     },
     [getSlot, slot1, slot2],
