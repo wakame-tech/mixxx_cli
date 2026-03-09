@@ -7,7 +7,7 @@ use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Playlist {
-    id: i32,
+    pub id: i32,
     pub name: String,
     position: usize,
     hidden: i32,

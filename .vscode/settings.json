@@ -1,0 +1,14 @@
+{
+  "files.watcherExclude": {
+    "**/target/**": true,
+    "**/web/node_modules/**": true
+  },
+  "search.exclude": {
+    "**/target/**": true,
+    "**/web/node_modules/**": true
+  },
+  "files.exclude": {
+    "**/target/**": true,
+    "**/web/node_modules/**": true
+  }
+}

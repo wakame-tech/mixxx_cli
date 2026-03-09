@@ -19,7 +19,7 @@ function createAudioGraph(): AudioGraph {
   const el = new Audio()
   // Preserve pitch when playback rate differs from 1.0 (pitch-shift-free speed change)
   el.preservesPitch = true
-  ;(el as any).mozPreservesPitch = true  // Firefox fallback
+  ;(el as any).mozPreservesPitch = true // Firefox fallback
   const gain = ctx.createGain()
   const src = ctx.createMediaElementSource(el)
   src.connect(gain)
@@ -97,12 +97,17 @@ export function useDeckAudio(location: string | undefined) {
     el.currentTime = sec
   }, []) // eslint-disable-line react-hooks/exhaustive-deps
 
+  const setPlaybackRate = useCallback((rate: number) => {
+    el.playbackRate = rate
+  }, []) // eslint-disable-line react-hooks/exhaustive-deps
+
   return {
     play,
     stop,
     setGain,
     currentTimeSec,
     seekTo,
+    setPlaybackRate,
     gainNode: gain,
     isLoading,
     error,

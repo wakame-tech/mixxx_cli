@@ -63,7 +63,9 @@ export function Deck({
   const loopRef = useRef<{ start: number; end: number } | null>(null)
   const volumeRef = useRef(1.0)
   const onSyncOffsetRef = useRef(onSyncOffset)
-  useEffect(() => { onSyncOffsetRef.current = onSyncOffset }, [onSyncOffset])
+  useEffect(() => {
+    onSyncOffsetRef.current = onSyncOffset
+  }, [onSyncOffset])
 
   // Refs for beat-coarsening (kept in sync with derived values)
   const beatIntervalRef = useRef(1)
@@ -127,39 +129,40 @@ export function Deck({
   }
 
   /** Snap offsetSec to align bar boundaries with the other playing deck */
-  const barSyncOffset = useCallback((rawOffsetSec: number): number => {
-    const other = otherLiveRef?.current
-    if (!other?.isPlaying || beatIntervalRef.current <= 0) return rawOffsetSec
-    const tOther = other.currentSec()
-    const phaseBeats = ((tOther - other.anchorSec) / other.beatInterval) % 4
-    // beats remaining until other deck's next bar (if already at boundary, wait 4 more beats)
-    const beatsToNextBar = phaseBeats < 0.01 ? 4 : (4 - phaseBeats)
-    const barIntervalB = beatIntervalRef.current * 4
-    // nearest bar boundary of this deck at or after rawOffsetSec
-    const barBoundaryB = anchorSecRef.current +
-      Math.ceil((rawOffsetSec - anchorSecRef.current) / barIntervalB) * barIntervalB
-    // step back so we arrive at barBoundaryB exactly when other reaches its next bar
-    return Math.max(0, barBoundaryB - beatsToNextBar * beatIntervalRef.current)
-  }, [otherLiveRef])
+  const barSyncOffset = useCallback(
+    (rawOffsetSec: number): number => {
+      const other = otherLiveRef?.current
+      if (!other?.isPlaying || beatIntervalRef.current <= 0) return rawOffsetSec
+      const tOther = other.currentSec()
+      const phaseBeats = ((tOther - other.anchorSec) / other.beatInterval) % 4
+      // beats remaining until other deck's next bar (if already at boundary, wait 4 more beats)
+      const beatsToNextBar = phaseBeats < 0.01 ? 4 : 4 - phaseBeats
+      const barIntervalB = beatIntervalRef.current * 4
+      // nearest bar boundary of this deck at or after rawOffsetSec
+      const barBoundaryB =
+        anchorSecRef.current +
+        Math.ceil((rawOffsetSec - anchorSecRef.current) / barIntervalB) *
+          barIntervalB
+      // step back so we arrive at barBoundaryB exactly when other reaches its next bar
+      return Math.max(
+        0,
+        barBoundaryB - beatsToNextBar * beatIntervalRef.current,
+      )
+    },
+    [otherLiveRef],
+  )
 
   const playFromCue = useCallback(
     (cue?: HotCue) => {
       if (!track) return
       const targetCue = cue ?? selectedCue
-      const beatsPerBar = 4
-      const rawOffset = targetCue
-        ? Math.max(
-            0,
-            targetCue.position_sec -
-              (previewBars * beatsPerBar * 60.0) / track.bpm,
-          )
-        : 0
+      const rawOffset = targetCue ? targetCue.position_sec : 0
       const offsetSec = barSyncOffset(rawOffset)
       audio.play(offsetSec, playbackRate, volumeRef.current)
       setPlayheadSec(offsetSec)
       setIsPlaying(true)
     },
-    [track, selectedCue, audio, playbackRate, previewBars, barSyncOffset],
+    [track, selectedCue, audio, playbackRate, barSyncOffset],
   )
 
   const playFromSeek = useCallback(
@@ -188,7 +191,10 @@ export function Deck({
       setIsLooping(false)
     } else {
       const cuePos = selectedCue?.position_sec ?? anchorSec
-      const rawLoopStart = Math.max(0, cuePos - (previewBars * 4 * 60) / track.bpm)
+      const rawLoopStart = Math.max(
+        0,
+        cuePos - (previewBars * 4 * 60) / track.bpm,
+      )
       loopRef.current = { start: rawLoopStart, end: cuePos }
       setIsLooping(true)
       if (!isPlaying) {
@@ -198,13 +204,42 @@ export function Deck({
         setIsPlaying(true)
       }
     }
-  }, [track, isLooping, isPlaying, selectedCue, anchorSec, previewBars, audio, playbackRate, barSyncOffset])
+  }, [
+    track,
+    isLooping,
+    isPlaying,
+    selectedCue,
+    anchorSec,
+    previewBars,
+    audio,
+    playbackRate,
+    barSyncOffset,
+  ])
 
-  const handleVolumeChange = useCallback((v: number) => {
-    setVolume(v)
-    volumeRef.current = v
-    audio.setGain(v)
-  }, [audio])
+  const handleVolumeChange = useCallback(
+    (v: number) => {
+      setVolume(v)
+      volumeRef.current = v
+      audio.setGain(v)
+    },
+    [audio],
+  )
+
+  /** ±N小節シーク（再生中はそのまま継続、停止中は位置だけ更新） */
+  const seekBars = useCallback(
+    (bars: number) => {
+      if (!track) return
+      const bi = beatIntervalRef.current
+      const current = audio.currentTimeSec()
+      const newSec = Math.max(
+        0,
+        Math.min(track.duration, current + bars * 4 * bi),
+      )
+      audio.seekTo(newSec)
+      setPlayheadSec(newSec)
+    },
+    [audio, track],
+  )
 
   return (
     <div className='flex gap-3 p-3 bg-[#1e1e2e] border border-[#313244] rounded-lg min-w-0 items-stretch'>
@@ -276,7 +311,7 @@ export function Deck({
               ))}
             </div>
 
-            {/* Controls: play/stop + loop + volume */}
+            {/* Controls: play/stop + ±4bar + loop + volume */}
             <div className='flex flex-wrap gap-1.5 items-center mt-auto'>
               <button
                 onClick={isPlaying ? stop : () => playFromCue()}
@@ -292,6 +327,22 @@ export function Deck({
                 {isLoading ? '⏳' : isPlaying ? '■' : '▶'}
               </button>
               <button
+                onClick={() => seekBars(-4)}
+                disabled={!track}
+                className='px-1.5 py-1 text-xs rounded font-mono bg-[#313244] text-[#cdd6f4] hover:bg-[#45475a] disabled:opacity-40'
+                title='4小節戻る'
+              >
+                «4
+              </button>
+              <button
+                onClick={() => seekBars(4)}
+                disabled={!track}
+                className='px-1.5 py-1 text-xs rounded font-mono bg-[#313244] text-[#cdd6f4] hover:bg-[#45475a] disabled:opacity-40'
+                title='4小節進む'
+              >
+                4»
+              </button>
+              <button
                 onClick={toggleLoop}
                 className={`px-2 py-1 text-xs rounded font-semibold transition-colors ${
                   isLooping
@@ -303,13 +354,46 @@ export function Deck({
                 ↺{previewBars}
               </button>
               <input
-                type='range' min={0} max={1.5} step={0.05}
+                type='range'
+                min={0}
+                max={1.5}
+                step={0.05}
                 value={volume}
                 onChange={(e) => handleVolumeChange(Number(e.target.value))}
                 className='flex-1 min-w-0 h-1 accent-[#89b4fa]'
                 title={`音量 ${Math.round(volume * 100)}%`}
               />
             </div>
+
+            {/* 8小節ごとのクイック再生ボタン */}
+            {(() => {
+              const bi = 60.0 / track.bpm
+              const totalBars = Math.floor(
+                (track.duration - anchorSec) / (4 * bi),
+              )
+              const buttons = []
+              for (let bar = 0; bar <= totalBars; bar += 8) {
+                const sec = anchorSec + bar * 4 * bi
+                buttons.push(
+                  <button
+                    key={bar}
+                    onClick={() => playFromSeek(sec)}
+                    className='shrink-0 px-1.5 py-0.5 text-[10px] rounded font-mono bg-[#313244] text-[#cdd6f4] hover:bg-[#89b4fa] hover:text-[#1e1e2e] transition-colors'
+                    title={`小節 ${bar + 1}  (${formatTime(sec)})`}
+                  >
+                    {bar + 1}
+                  </button>,
+                )
+              }
+              return (
+                <div
+                  className='flex gap-1 overflow-x-auto pb-0.5'
+                  style={{ scrollbarWidth: 'none' }}
+                >
+                  {buttons}
+                </div>
+              )
+            })()}
           </>
         )}
       </div>
