@@ -56,11 +56,19 @@ function usePlaybackSlot() {
   const [isPlaying, setIsPlaying] = useState(false)
   const [sec, setSec] = useState(0)
   const [playbackRate, setPlaybackRate] = useState(1.0)
-  const [gain, setGainState] = useState(1.0)
-  const gainRef = useRef(1.0)
+  const [gain, setGainState] = useState(0.5)
+  const gainRef = useRef(0.5)
   const rafRef = useRef<number | null>(null)
   const beatIntervalRef = useRef(1)
   const prevBeatIdxRef = useRef<number | null>(null)
+  const loopStartRef = useRef<number | null>(null)
+  const loopEndRef = useRef<number | null>(null)
+  const [loop, setLoopState] = useState<{ start: number; end: number } | null>(
+    null,
+  )
+  const nudgeOffsetRef = useRef(0)
+  const [nudgeOffset, setNudgeOffset] = useState(0) // cumulative nudge in seconds
+  const [eqKill, setEqKill] = useState({ low: false, mid: false, high: false })
   const pendingPlayRef = useRef<{
     sec: number
     track: Track
@@ -84,6 +92,8 @@ function usePlaybackSlot() {
     audio.play(pending.sec, pending.playbackRate, gainRef.current)
     setSec(pending.sec)
     setPlaybackRate(pending.playbackRate)
+    nudgeOffsetRef.current = 0
+    setNudgeOffset(0)
     setIsPlaying(true)
   }, [location]) // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -95,6 +105,16 @@ function usePlaybackSlot() {
     }
     const tick = () => {
       const t = audio.currentTimeSec()
+      // Loop: seek back to loop start every frame when past loop end
+      if (
+        loopEndRef.current !== null &&
+        loopStartRef.current !== null &&
+        t >= loopEndRef.current
+      ) {
+        audio.seekTo(loopStartRef.current)
+        rafRef.current = requestAnimationFrame(tick)
+        return
+      }
       const bi = beatIntervalRef.current
       const anchor = trackRef.current?.hot_cues[0]?.position_sec ?? 0
       const idx = bi > 0 ? Math.floor((t - anchor) / bi) : null
@@ -118,6 +138,8 @@ function usePlaybackSlot() {
         audio.play(s, playbackRate, gainRef.current)
         setSec(s)
         setPlaybackRate(playbackRate)
+        nudgeOffsetRef.current = 0
+        setNudgeOffset(0)
         setIsPlaying(true)
       } else {
         pendingPlayRef.current = { sec: s, track: t, playbackRate }
@@ -132,6 +154,11 @@ function usePlaybackSlot() {
     audio.stop()
     setIsPlaying(false)
     setPlaybackRate(1.0)
+    loopStartRef.current = null
+    loopEndRef.current = null
+    setLoopState(null)
+    nudgeOffsetRef.current = 0
+    setNudgeOffset(0)
     setTrack(null)
     setLocation(undefined)
   }, [audio]) // eslint-disable-line react-hooks/exhaustive-deps
@@ -169,17 +196,85 @@ function usePlaybackSlot() {
     [audio],
   )
 
+  const setLoop = useCallback((s: number, e: number) => {
+    loopStartRef.current = s
+    loopEndRef.current = e
+    setLoopState({ start: s, end: e })
+  }, [])
+
+  const clearLoop = useCallback(() => {
+    loopStartRef.current = null
+    loopEndRef.current = null
+    setLoopState(null)
+  }, [])
+
+  const nudge = useCallback(
+    (deltaSec: number) => {
+      if (loopStartRef.current !== null && loopEndRef.current !== null) {
+        const len = loopEndRef.current - loopStartRef.current
+        loopStartRef.current = Math.max(0, loopStartRef.current + deltaSec)
+        loopEndRef.current = loopStartRef.current + len
+        setLoopState({ start: loopStartRef.current, end: loopEndRef.current })
+      }
+      nudgeOffsetRef.current += deltaSec
+      setNudgeOffset(nudgeOffsetRef.current)
+      const cur = audio.currentTimeSec()
+      const s = Math.max(0, cur + deltaSec)
+      audio.seekTo(s)
+      setSec(s)
+    },
+    [audio],
+  )
+
+  const resetNudge = useCallback(() => {
+    if (nudgeOffsetRef.current === 0) return
+    const cur = audio.currentTimeSec()
+    const s = Math.max(0, cur - nudgeOffsetRef.current)
+    if (loopStartRef.current !== null && loopEndRef.current !== null) {
+      const len = loopEndRef.current - loopStartRef.current
+      loopStartRef.current = Math.max(
+        0,
+        loopStartRef.current - nudgeOffsetRef.current,
+      )
+      loopEndRef.current = loopStartRef.current + len
+      setLoopState({ start: loopStartRef.current, end: loopEndRef.current })
+    }
+    nudgeOffsetRef.current = 0
+    setNudgeOffset(0)
+    audio.seekTo(s)
+    setSec(s)
+  }, [audio])
+
+  const toggleEq = useCallback(
+    (band: 'low' | 'mid' | 'high') => {
+      setEqKill((prev) => {
+        const next = { ...prev, [band]: !prev[band] }
+        audio.setEqGain(band, next[band] ? -40 : 0)
+        return next
+      })
+    },
+    [audio],
+  )
+
   return {
     track,
     isPlaying,
     sec,
     playbackRate,
     gain,
+    loop,
+    nudgeOffset,
+    eqKill,
     play,
     stop,
     seekBars,
     changeRate,
     setVolume,
+    setLoop,
+    clearLoop,
+    nudge,
+    resetNudge,
+    toggleEq,
     currentTimeSec: audio.currentTimeSec,
   }
 }
@@ -192,11 +287,16 @@ export const CandidateList = memo(function CandidateList() {
   const slot1 = usePlaybackSlot()
   const slot2 = usePlaybackSlot()
 
+  // Grid width: number of bars per strip segment and bar-sync unit (1/2/4/8)
+  const [gridBars, setGridBars] = useState<1 | 2 | 4 | 8>(4)
+
   // Which slot is this track on? Returns slot object or null
   const getSlot = useCallback(
-    (trackId: number) => {
-      if (slot1.track?.id === trackId) return { slot: slot1, idx: 1 }
-      if (slot2.track?.id === trackId) return { slot: slot2, idx: 2 }
+    (trackId: number, location: string | null | undefined) => {
+      if (slot1.track?.id === trackId && slot1.track?.location === location)
+        return { slot: slot1, idx: 1 }
+      if (slot2.track?.id === trackId && slot2.track?.location === location)
+        return { slot: slot2, idx: 2 }
       return null
     },
     [slot1, slot2],
@@ -217,26 +317,29 @@ export const CandidateList = memo(function CandidateList() {
           : 1
       const otherAnchor = otherSlot.track.hot_cues[0]?.position_sec ?? 0
       const tOther = otherSlot.currentTimeSec()
-      // 4小節 = 16拍 単位で同期
-      const phaseBeats = ((tOther - otherAnchor) / otherBeatInterval) % 16
-      const beatsToNextBar = phaseBeats < 0.01 ? 16 : 16 - phaseBeats
+      // gridBars小節 = gridBars*4拍 単位で同期
+      const syncBeats = gridBars * 4
+      const phaseBeats =
+        ((tOther - otherAnchor) / otherBeatInterval) % syncBeats
+      const beatsToNextBar =
+        phaseBeats < 0.01 ? syncBeats : syncBeats - phaseBeats
 
       const selfBeatInterval =
         newTrack.bpm > 0 ? 60.0 / (newTrack.bpm * newRate) : 1
       const selfAnchor = newTrack.hot_cues[0]?.position_sec ?? 0
-      const selfBarInterval = selfBeatInterval * 16
+      const selfBarInterval = selfBeatInterval * syncBeats
       const selfBarBoundary =
         selfAnchor +
         Math.ceil((rawSec - selfAnchor) / selfBarInterval) * selfBarInterval
       return Math.max(0, selfBarBoundary - beatsToNextBar * selfBeatInterval)
     },
-    [slot1, slot2], // eslint-disable-line react-hooks/exhaustive-deps
+    [slot1, slot2, gridBars], // eslint-disable-line react-hooks/exhaustive-deps
   )
 
   // Assign a free (or oldest) slot for a new track
   const assignSlot = useCallback(
     (track: Track, sec: number) => {
-      const existing = getSlot(track.id)
+      const existing = getSlot(track.id, track.location)
       if (existing) {
         // Re-play in the same slot (seek / segment click) — apply bar sync with other slot
         const otherSlot = existing.idx === 1 ? slot2 : slot1
@@ -408,6 +511,21 @@ export const CandidateList = memo(function CandidateList() {
             {sortInd(key)}
           </button>
         ))}
+        <span className='text-[10px] text-[#6c7086] ml-2 mr-0.5'>グリッド</span>
+        {([1, 2, 4, 8] as const).map((b) => (
+          <button
+            key={b}
+            onClick={() => setGridBars(b)}
+            className={`px-1.5 py-0.5 text-[10px] rounded transition-colors ${
+              gridBars === b
+                ? 'bg-[#cba6f7] text-[#1e1e2e] font-bold'
+                : 'bg-[#1e1e2e] text-[#6c7086] hover:text-[#cdd6f4]'
+            }`}
+            title={`グリッド幅: ${b}小節`}
+          >
+            {b}
+          </button>
+        ))}
       </div>
 
       {/* List */}
@@ -426,7 +544,7 @@ export const CandidateList = memo(function CandidateList() {
                   : '#f38ba8'
 
             // Determine which slot (if any) is playing this track
-            const slotInfo = getSlot(t.id)
+            const slotInfo = getSlot(t.id, t.location)
             const isThisPreviewing =
               slotInfo !== null && slotInfo.slot.isPlaying
             const activeSlotSec = slotInfo?.slot.sec ?? 0
@@ -435,8 +553,8 @@ export const CandidateList = memo(function CandidateList() {
             const slotColor = slotIdx === 1 ? '#89dceb' : '#cba6f7'
 
             const bi = t.bpm > 0 ? 60.0 / t.bpm : 1
-            // 4-bar segment index: each button covers 4 bars = 16 beats
-            const barGroupSec = 16 * bi
+            // gridBars-bar segment index
+            const barGroupSec = gridBars * 4 * bi
             // Strip always starts from 0 (anchorSec used only for beat-grid RAF)
             const totalSegments =
               t.bpm > 0 ? Math.ceil(t.duration / barGroupSec) : 0
@@ -470,10 +588,17 @@ export const CandidateList = memo(function CandidateList() {
             return (
               <div
                 key={t.id}
-                className='flex border-b border-[#313244] min-h-0'
+                className={`flex border-b border-[#313244] min-h-0${
+                  isThisPreviewing ? ' sticky top-0 z-10' : ''
+                }`}
               >
                 {/* Left: track info only (controls moved to footer) */}
-                <div className='w-44 shrink-0 px-2 py-1.5 flex flex-col justify-center gap-0.5 border-r border-[#313244] bg-[#1e1e2e]'>
+                <div
+                  className='w-44 shrink-0 px-2 py-1.5 flex flex-col justify-center gap-0.5 border-r border-[#313244]'
+                  style={{
+                    background: isThisPreviewing ? '#383850' : '#1e1e2e',
+                  }}
+                >
                   <div className='flex items-center gap-1 min-w-0'>
                     {slotIdx !== null && (
                       <span
@@ -513,46 +638,80 @@ export const CandidateList = memo(function CandidateList() {
                     // Always play from bar start (hotcue mapping is label-only)
                     const playSec = barSec
                     const isActive = currentSegment === i
+                    const isPast = isThisPreviewing && i < currentSegment
                     const isActiveCue =
                       hc !== undefined && hc.hotcue === currentCueHotcue
-                    // Active: slot color. Hotcue segment (inactive): subtle purple tint
+                    // Active: slot color. Past: orange tint. Hotcue segment (inactive): subtle purple tint
                     const bg = isActive
                       ? slotColor
-                      : hc
-                        ? isActiveCue
-                          ? slotColor
-                          : '#2a273f'
-                        : undefined
-                    const textColor =
-                      isActive || isActiveCue
-                        ? '#1e1e2e'
+                      : isPast
+                        ? '#7a3d10'
                         : hc
-                          ? '#cba6f7'
+                          ? isActiveCue
+                            ? slotColor
+                            : '#2a273f'
                           : undefined
+                    const textColor = isActive
+                      ? '#1e1e2e'
+                      : isActiveCue
+                        ? '#ffffff'
+                        : isPast
+                          ? '#ffb060'
+                          : hc
+                            ? '#e0a0ff'
+                            : undefined
+                    const isLooping = isActive && slotInfo?.slot.loop != null
                     return (
                       <button
                         key={i}
-                        onClick={() => previewPlay(t, playSec)}
+                        onClick={() => {
+                          if (isActive && slotInfo) {
+                            if (slotInfo.slot.loop) {
+                              slotInfo.slot.clearLoop()
+                            } else {
+                              slotInfo.slot.setLoop(
+                                barSec,
+                                barSec + barGroupSec,
+                              )
+                            }
+                          } else {
+                            previewPlay(t, playSec)
+                          }
+                        }}
                         style={{
                           width: 32,
                           minWidth: 32,
                           background: bg,
                           color: textColor,
+                          outline: isLooping
+                            ? `2px solid ${slotColor}`
+                            : undefined,
+                          outlineOffset: '-2px',
                         }}
                         className={`shrink-0 text-[10px] font-mono border-r border-[#1e1e2e] transition-colors text-center ${
                           isActive || isActiveCue
                             ? 'font-bold'
-                            : !hc
-                              ? 'bg-[#313244] text-[#6c7086] hover:bg-[#45475a] hover:text-[#cdd6f4]'
-                              : 'hover:bg-[#45475a]'
+                            : hc
+                              ? 'font-bold hover:bg-[#45475a]'
+                              : isPast
+                                ? 'hover:bg-[#9a4d18]'
+                                : 'bg-[#313244] text-[#6c7086] hover:bg-[#45475a] hover:text-[#cdd6f4]'
                         }`}
                         title={
-                          hc
-                            ? `H${hc.hotcue} @ ${formatTime(hc.sec)}  (小節 ${i * 4 + 1})`
-                            : `小節 ${i * 4 + 1}  (${formatTime(barSec)})`
+                          isLooping
+                            ? `ループ中 — クリックで解除`
+                            : isActive
+                              ? `クリックでループ開始`
+                              : hc
+                                ? `H${hc.hotcue} @ ${formatTime(hc.sec)}  (小節 ${i * gridBars + 1})`
+                                : `小節 ${i * gridBars + 1}  (${formatTime(barSec)})`
                         }
                       >
-                        {hc ? `H${hc.hotcue}` : i * 4 + 1}
+                        {isLooping
+                          ? '⟳'
+                          : hc
+                            ? `H${hc.hotcue}`
+                            : i * gridBars + 1}
                       </button>
                     )
                   })}
@@ -567,11 +726,10 @@ export const CandidateList = memo(function CandidateList() {
       <div className='shrink-0 border-t border-[#313244] bg-[#181825] flex divide-x divide-[#313244]'>
         {(
           [
-            { slot: slot1, idx: 1 },
-            { slot: slot2, idx: 2 },
+            { slot: slot1, idx: 1, sc: '#89dceb' },
+            { slot: slot2, idx: 2, sc: '#cba6f7' },
           ] as const
-        ).map(({ slot, idx }) => {
-          const sc = idx === 1 ? '#89dceb' : '#cba6f7'
+        ).map(({ slot, idx, sc }) => {
           if (!slot.track) {
             return (
               <div
@@ -615,6 +773,51 @@ export const CandidateList = memo(function CandidateList() {
               <span className='shrink-0 text-[10px] font-mono text-[#6c7086]'>
                 {formatTime(slot.sec)}
               </span>
+              {slot.isPlaying && slot.track && (
+                <>
+                  <button
+                    onClick={() =>
+                      slot.nudge(
+                        -60 / (slot.track!.bpm * slot.playbackRate) / 4,
+                      )
+                    }
+                    className='shrink-0 px-1 py-0.5 text-[10px] rounded font-mono bg-[#313244] text-[#cdd6f4] hover:bg-[#45475a]'
+                    title='−1/4拍ずらす'
+                  >
+                    ◄
+                  </button>
+                  {(() => {
+                    const beatSec = 60 / (slot.track.bpm * slot.playbackRate)
+                    const offsetBeats = slot.nudgeOffset / beatSec
+                    const nonZero = Math.abs(offsetBeats) > 0.01
+                    return (
+                      <button
+                        onClick={() => slot.resetNudge()}
+                        className='shrink-0 px-1.5 py-0.5 text-[10px] rounded font-mono transition-colors'
+                        style={{
+                          background: nonZero ? '#f9e2af22' : '#313244',
+                          color: nonZero ? '#f9e2af' : '#45475a',
+                          minWidth: 42,
+                        }}
+                        title='ズレリセット'
+                      >
+                        {nonZero
+                          ? `${offsetBeats > 0 ? '+' : ''}${offsetBeats.toFixed(2)}拍`
+                          : '°0拍'}
+                      </button>
+                    )
+                  })()}
+                  <button
+                    onClick={() =>
+                      slot.nudge(60 / (slot.track!.bpm * slot.playbackRate) / 4)
+                    }
+                    className='shrink-0 px-1 py-0.5 text-[10px] rounded font-mono bg-[#313244] text-[#cdd6f4] hover:bg-[#45475a]'
+                    title='+1/4拍ずらす'
+                  >
+                    ►
+                  </button>
+                </>
+              )}
               <input
                 type='range'
                 min={0}
@@ -625,22 +828,54 @@ export const CandidateList = memo(function CandidateList() {
                 className='w-16 accent-[#cba6f7]'
                 title={`音量 ${Math.round(slot.gain * 100)}%`}
               />
-              <button
-                onClick={() => slot.seekBars(-4)}
-                disabled={!slot.isPlaying}
-                className='shrink-0 px-1.5 py-0.5 text-[10px] rounded font-mono bg-[#313244] text-[#cdd6f4] hover:bg-[#45475a] disabled:opacity-30'
-                title='4小節戻る'
-              >
-                «4
-              </button>
-              <button
-                onClick={() => slot.seekBars(4)}
-                disabled={!slot.isPlaying}
-                className='shrink-0 px-1.5 py-0.5 text-[10px] rounded font-mono bg-[#313244] text-[#cdd6f4] hover:bg-[#45475a] disabled:opacity-30'
-                title='4小節進む'
-              >
-                4»
-              </button>
+              {(['low', 'mid', 'high'] as const).map((band) => {
+                const killed = slot.eqKill[band]
+                const label = band === 'low' ? 'L' : band === 'mid' ? 'M' : 'H'
+                return (
+                  <button
+                    key={band}
+                    onClick={() => slot.toggleEq(band)}
+                    className='shrink-0 px-1.5 py-0.5 text-[10px] rounded font-bold transition-colors'
+                    style={{
+                      background: killed ? '#f38ba8' : '#313244',
+                      color: killed ? '#1e1e2e' : '#6c7086',
+                    }}
+                    title={`${label === 'L' ? '低域' : label === 'M' ? '中域' : '高域'} ${killed ? 'KILL中' : 'KILL'}`}
+                  >
+                    {label}
+                  </button>
+                )
+              })}
+              {/* Sync to other slot */}
+              {(() => {
+                const otherSlot = idx === 1 ? slot2 : slot1
+                const otherSc = idx === 1 ? '#cba6f7' : '#89dceb'
+                const otherIdx = idx === 1 ? 2 : 1
+                const canSync =
+                  slot.isPlaying &&
+                  slot.track &&
+                  otherSlot.isPlaying &&
+                  otherSlot.track
+                return (
+                  <button
+                    onClick={() => {
+                      if (!slot.track || !otherSlot.track) return
+                      const targetBpm =
+                        otherSlot.track.bpm * otherSlot.playbackRate
+                      slot.changeRate(targetBpm / slot.track.bpm)
+                    }}
+                    disabled={!canSync}
+                    className='shrink-0 px-1.5 py-0.5 text-[9px] rounded font-mono transition-colors disabled:opacity-20'
+                    style={{
+                      background: canSync ? '#313244' : '#313244',
+                      color: otherSc,
+                    }}
+                    title={`→${otherIdx} のBPMに合わせる`}
+                  >
+                    →{otherIdx}
+                  </button>
+                )
+              })()}
               <button
                 onClick={() => slot.stop()}
                 disabled={!slot.isPlaying}

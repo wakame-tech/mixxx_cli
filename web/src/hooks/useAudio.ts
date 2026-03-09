@@ -13,6 +13,9 @@ interface AudioGraph {
   el: HTMLAudioElement
   src: MediaElementAudioSourceNode
   gain: GainNode
+  eqLow: BiquadFilterNode
+  eqMid: BiquadFilterNode
+  eqHigh: BiquadFilterNode
 }
 
 function createAudioGraph(): AudioGraph {
@@ -22,9 +25,22 @@ function createAudioGraph(): AudioGraph {
   ;(el as any).mozPreservesPitch = true // Firefox fallback
   const gain = ctx.createGain()
   const src = ctx.createMediaElementSource(el)
-  src.connect(gain)
+  const eqLow = ctx.createBiquadFilter()
+  eqLow.type = 'lowshelf'
+  eqLow.frequency.value = 250
+  const eqMid = ctx.createBiquadFilter()
+  eqMid.type = 'peaking'
+  eqMid.frequency.value = 1000
+  eqMid.Q.value = 1.0
+  const eqHigh = ctx.createBiquadFilter()
+  eqHigh.type = 'highshelf'
+  eqHigh.frequency.value = 8000
+  src.connect(eqLow)
+  eqLow.connect(eqMid)
+  eqMid.connect(eqHigh)
+  eqHigh.connect(gain)
   gain.connect(ctx.destination)
-  return { el, src, gain }
+  return { el, src, gain, eqLow, eqMid, eqHigh }
 }
 
 /**
@@ -38,7 +54,7 @@ export function useDeckAudio(location: string | undefined) {
   if (graphRef.current === null) {
     graphRef.current = createAudioGraph()
   }
-  const { el, gain } = graphRef.current
+  const { el, gain, eqLow, eqMid, eqHigh } = graphRef.current
 
   const [isLoading, setIsLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -101,6 +117,11 @@ export function useDeckAudio(location: string | undefined) {
     el.playbackRate = rate
   }, []) // eslint-disable-line react-hooks/exhaustive-deps
 
+  const setEqGain = useCallback((band: 'low' | 'mid' | 'high', db: number) => {
+    const node = band === 'low' ? eqLow : band === 'mid' ? eqMid : eqHigh
+    node.gain.value = db
+  }, []) // eslint-disable-line react-hooks/exhaustive-deps
+
   return {
     play,
     stop,
@@ -108,6 +129,7 @@ export function useDeckAudio(location: string | undefined) {
     currentTimeSec,
     seekTo,
     setPlaybackRate,
+    setEqGain,
     gainNode: gain,
     isLoading,
     error,

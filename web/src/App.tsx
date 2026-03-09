@@ -2,7 +2,6 @@ import { useQuery } from '@tanstack/react-query'
 import { fetchPlaylists } from './api'
 import { useStore } from './store'
 import { CandidateList } from './components/CandidateList'
-import { MixList } from './components/MixList'
 
 export default function App() {
   const {
@@ -70,11 +69,6 @@ export default function App() {
         <div className='flex-1 min-w-0 overflow-hidden'>
           <CandidateList />
         </div>
-      </div>
-
-      {/* Mix list (bottom fixed) */}
-      <div className='max-h-56 overflow-y-auto shrink-0'>
-        <MixList />
       </div>
     </div>
   )
