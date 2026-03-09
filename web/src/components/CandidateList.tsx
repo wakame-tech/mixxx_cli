@@ -279,6 +279,253 @@ function usePlaybackSlot() {
   }
 }
 
+// ---------------------------------------------------------------------------
+// TrackStrip — animated segment strip with its own RAF (isolated from parent)
+// ---------------------------------------------------------------------------
+interface TrackStripProps {
+  t: Row
+  isPlaying: boolean
+  slotColor: string
+  currentTimeSec: () => number
+  loop: { start: number; end: number } | null
+  gridBars: 1 | 2 | 4 | 8
+  onPlay: (t: Track, sec: number) => void
+  setLoop: (s: number, e: number) => void
+  clearLoop: () => void
+}
+
+const TrackStrip = memo(function TrackStrip({
+  t,
+  isPlaying,
+  slotColor,
+  currentTimeSec,
+  loop,
+  gridBars,
+  onPlay,
+  setLoop,
+  clearLoop,
+}: TrackStripProps) {
+  const [localSec, setLocalSec] = useState(0)
+  const rafRef = useRef<number | null>(null)
+  const prevSegRef = useRef(-1)
+
+  useEffect(() => {
+    if (!isPlaying) {
+      if (rafRef.current != null) cancelAnimationFrame(rafRef.current)
+      prevSegRef.current = -1
+      setLocalSec(0)
+      return
+    }
+    const bi = t.bpm > 0 ? 60.0 / t.bpm : 1
+    const barGroupSec = gridBars * 4 * bi
+    const tick = () => {
+      const s = currentTimeSec()
+      const seg = Math.floor(s / barGroupSec)
+      if (seg !== prevSegRef.current) {
+        prevSegRef.current = seg
+        setLocalSec(s)
+      }
+      rafRef.current = requestAnimationFrame(tick)
+    }
+    rafRef.current = requestAnimationFrame(tick)
+    return () => {
+      if (rafRef.current != null) cancelAnimationFrame(rafRef.current)
+    }
+  }, [isPlaying, t.bpm, gridBars, currentTimeSec])
+
+  const bi = t.bpm > 0 ? 60.0 / t.bpm : 1
+  const barGroupSec = gridBars * 4 * bi
+  const totalSegments = t.bpm > 0 ? Math.ceil(t.duration / barGroupSec) : 0
+  const currentSegment = isPlaying ? Math.floor(localSec / barGroupSec) : -1
+  const currentCueHotcue = isPlaying
+    ? [...t.hot_cues]
+        .filter((c) => c.position_sec <= localSec)
+        .sort((a, b) => b.position_sec - a.position_sec)[0]?.hotcue
+    : undefined
+
+  const segHotcue = useMemo(() => {
+    const m = new Map<number, { hotcue: number; sec: number }>()
+    for (const cue of t.hot_cues) {
+      const seg = Math.round(cue.position_sec / barGroupSec)
+      const clamped = Math.max(0, Math.min(totalSegments, seg))
+      const existing = m.get(clamped)
+      const distNew = Math.abs(cue.position_sec - clamped * barGroupSec)
+      const distOld = existing
+        ? Math.abs(existing.sec - clamped * barGroupSec)
+        : Infinity
+      if (distNew < distOld) m.set(clamped, { hotcue: cue.hotcue, sec: cue.position_sec })
+    }
+    return m
+  }, [t.hot_cues, barGroupSec, totalSegments])
+
+  return (
+    <div
+      className='flex flex-1 overflow-x-auto items-stretch bg-[#181825]'
+      style={{ scrollbarWidth: 'none' }}
+    >
+      {Array.from({ length: totalSegments + 1 }, (_, i) => {
+        const barSec = i * barGroupSec
+        const hc = segHotcue.get(i)
+        const isActive = currentSegment === i
+        const isPast = isPlaying && i < currentSegment
+        const isActiveCue = hc !== undefined && hc.hotcue === currentCueHotcue
+        const isLooping = isActive && loop != null
+        const bg = isActive
+          ? slotColor
+          : isPast
+            ? '#7a3d10'
+            : hc
+              ? isActiveCue
+                ? slotColor
+                : '#2a273f'
+              : undefined
+        const textColor = isActive
+          ? '#1e1e2e'
+          : isActiveCue
+            ? '#ffffff'
+            : isPast
+              ? '#ffb060'
+              : hc
+                ? '#e0a0ff'
+                : undefined
+        return (
+          <button
+            key={i}
+            onClick={() => {
+              if (isActive) {
+                if (loop) clearLoop()
+                else setLoop(barSec, barSec + barGroupSec)
+              } else {
+                onPlay(t, barSec)
+              }
+            }}
+            style={{
+              width: 32,
+              minWidth: 32,
+              background: bg,
+              color: textColor,
+              outline: isLooping ? `2px solid ${slotColor}` : undefined,
+              outlineOffset: '-2px',
+            }}
+            className={`shrink-0 text-[10px] font-mono border-r border-[#1e1e2e] transition-colors text-center ${
+              isActive || isActiveCue
+                ? 'font-bold'
+                : hc
+                  ? 'font-bold hover:bg-[#45475a]'
+                  : isPast
+                    ? 'hover:bg-[#9a4d18]'
+                    : 'bg-[#313244] text-[#6c7086] hover:bg-[#45475a] hover:text-[#cdd6f4]'
+            }`}
+            title={
+              isLooping
+                ? `ループ中 — クリックで解除`
+                : isActive
+                  ? `クリックでループ開始`
+                  : hc
+                    ? `H${hc.hotcue} @ ${formatTime(hc.sec)}  (小節 ${i * gridBars + 1})`
+                    : `小節 ${i * gridBars + 1}  (${formatTime(barSec)})`
+            }
+          >
+            {isLooping ? '⟳' : hc ? `H${hc.hotcue}` : i * gridBars + 1}
+          </button>
+        )
+      })}
+    </div>
+  )
+})
+
+// ---------------------------------------------------------------------------
+// TrackRow — memoized row; only re-renders when slot assignment/state changes
+// ---------------------------------------------------------------------------
+interface TrackRowProps {
+  t: Row
+  slotIdx: 1 | 2 | null
+  isPlaying: boolean
+  slotColor: string
+  currentTimeSec: () => number
+  loop: { start: number; end: number } | null
+  playbackRate: number
+  gridBars: 1 | 2 | 4 | 8
+  onPlay: (t: Track, sec: number) => void
+  setLoop: (s: number, e: number) => void
+  clearLoop: () => void
+}
+
+const noop = () => {}
+const noop2 = (_s: number, _e: number) => {}
+const noopTimeSec = () => 0
+
+const TrackRow = memo(function TrackRow({
+  t,
+  slotIdx,
+  isPlaying,
+  slotColor,
+  currentTimeSec,
+  loop,
+  gridBars,
+  onPlay,
+  setLoop,
+  clearLoop,
+}: TrackRowProps) {
+  const deltaColor =
+    Math.abs(t.bpmDelta) < 2
+      ? '#a6e3a1'
+      : Math.abs(t.bpmDelta) < 5
+        ? '#f9e2af'
+        : '#f38ba8'
+
+  return (
+    <div
+      className={`flex border-b border-[#313244] min-h-0${
+        isPlaying ? ' sticky top-0 bottom-0 z-10' : ''
+      }`}
+    >
+      {/* Left: track info */}
+      <div
+        className='w-44 shrink-0 px-2 py-1.5 flex flex-col justify-center gap-0.5 border-r border-[#313244]'
+        style={{ background: isPlaying ? '#383850' : '#1e1e2e' }}
+      >
+        <div className='flex items-center gap-1 min-w-0'>
+          {slotIdx !== null && (
+            <span
+              className='shrink-0 px-1 py-0.5 text-[10px] font-bold rounded'
+              style={{ background: slotColor, color: '#1e1e2e' }}
+            >
+              {slotIdx}
+            </span>
+          )}
+          <div className='text-xs text-[#cdd6f4] truncate font-semibold'>
+            {t.title}
+          </div>
+        </div>
+        <div className='text-[10px] text-[#6c7086] truncate'>
+          {t.artist ?? '—'}
+        </div>
+        <div className='flex gap-x-2 text-[10px] font-mono'>
+          <span className='text-[#89b4fa]'>{t.bpm.toFixed(1)}</span>
+          <span style={{ color: deltaColor }}>
+            {t.bpmDelta > 0 ? '+' : ''}
+            {t.bpmDelta.toFixed(1)}
+          </span>
+          <span className='text-[#6c7086]'>{formatTime(t.duration)}</span>
+        </div>
+      </div>
+      {/* Strip */}
+      <TrackStrip
+        t={t}
+        isPlaying={isPlaying}
+        slotColor={slotIdx !== null ? slotColor : '#cba6f7'}
+        currentTimeSec={currentTimeSec}
+        loop={loop}
+        gridBars={gridBars}
+        onPlay={onPlay}
+        setLoop={setLoop}
+        clearLoop={clearLoop}
+      />
+    </div>
+  )
+})
+
 export const CandidateList = memo(function CandidateList() {
   const [sortKey, setSortKey] = useState<SortKey>('bpmDelta')
   const [sortDir, setSortDir] = useState<SortDir>('asc')
@@ -536,187 +783,25 @@ export const CandidateList = memo(function CandidateList() {
       ) : (
         <div className='overflow-y-auto flex-1'>
           {visible.map((t) => {
-            const deltaColor =
-              Math.abs(t.bpmDelta) < 2
-                ? '#a6e3a1'
-                : Math.abs(t.bpmDelta) < 5
-                  ? '#f9e2af'
-                  : '#f38ba8'
-
-            // Determine which slot (if any) is playing this track
             const slotInfo = getSlot(t.id, t.location)
-            const isThisPreviewing =
-              slotInfo !== null && slotInfo.slot.isPlaying
-            const activeSlotSec = slotInfo?.slot.sec ?? 0
-            const slotIdx = slotInfo?.idx ?? null
-            // Slot badge colors: slot 1 = cyan, slot 2 = mauve
+            const slotIdx = (slotInfo?.idx ?? null) as 1 | 2 | null
+            const isPlaying = slotInfo?.slot.isPlaying ?? false
             const slotColor = slotIdx === 1 ? '#89dceb' : '#cba6f7'
-
-            const bi = t.bpm > 0 ? 60.0 / t.bpm : 1
-            // gridBars-bar segment index
-            const barGroupSec = gridBars * 4 * bi
-            // Strip always starts from 0 (anchorSec used only for beat-grid RAF)
-            const totalSegments =
-              t.bpm > 0 ? Math.ceil(t.duration / barGroupSec) : 0
-            const currentSegment = isThisPreviewing
-              ? Math.floor(activeSlotSec / barGroupSec)
-              : -1
-            // last hotcue at or before playhead
-            const currentCueHotcue = isThisPreviewing
-              ? [...t.hot_cues]
-                  .filter((c) => c.position_sec <= activeSlotSec)
-                  .sort((a, b) => b.position_sec - a.position_sec)[0]?.hotcue
-              : undefined
-
-            // Map each hotcue to the nearest bar segment index (from 0).
-            const segHotcue = new Map<number, { hotcue: number; sec: number }>()
-            for (const cue of t.hot_cues) {
-              const seg = Math.round(cue.position_sec / barGroupSec)
-              const clamped = Math.max(0, Math.min(totalSegments, seg))
-              const existing = segHotcue.get(clamped)
-              const distNew = Math.abs(cue.position_sec - clamped * barGroupSec)
-              const distOld = existing
-                ? Math.abs(existing.sec - clamped * barGroupSec)
-                : Infinity
-              if (distNew < distOld)
-                segHotcue.set(clamped, {
-                  hotcue: cue.hotcue,
-                  sec: cue.position_sec,
-                })
-            }
-
             return (
-              <div
+              <TrackRow
                 key={t.id}
-                className={`flex border-b border-[#313244] min-h-0${
-                  isThisPreviewing ? ' sticky top-0 z-10' : ''
-                }`}
-              >
-                {/* Left: track info only (controls moved to footer) */}
-                <div
-                  className='w-44 shrink-0 px-2 py-1.5 flex flex-col justify-center gap-0.5 border-r border-[#313244]'
-                  style={{
-                    background: isThisPreviewing ? '#383850' : '#1e1e2e',
-                  }}
-                >
-                  <div className='flex items-center gap-1 min-w-0'>
-                    {slotIdx !== null && (
-                      <span
-                        className='shrink-0 px-1 py-0.5 text-[10px] font-bold rounded'
-                        style={{ background: slotColor, color: '#1e1e2e' }}
-                      >
-                        {slotIdx}
-                      </span>
-                    )}
-                    <div className='text-xs text-[#cdd6f4] truncate font-semibold'>
-                      {t.title}
-                    </div>
-                  </div>
-                  <div className='text-[10px] text-[#6c7086] truncate'>
-                    {t.artist ?? '—'}
-                  </div>
-                  <div className='flex gap-x-2 text-[10px] font-mono'>
-                    <span className='text-[#89b4fa]'>{t.bpm.toFixed(1)}</span>
-                    <span style={{ color: deltaColor }}>
-                      {t.bpmDelta > 0 ? '+' : ''}
-                      {t.bpmDelta.toFixed(1)}
-                    </span>
-                    <span className='text-[#6c7086]'>
-                      {formatTime(t.duration)}
-                    </span>
-                  </div>
-                </div>
-
-                {/* Right: quick-play strip — 4-bar segments, hotcue-mapped segments highlighted */}
-                <div
-                  className='flex flex-1 overflow-x-auto items-stretch bg-[#181825]'
-                  style={{ scrollbarWidth: 'none' }}
-                >
-                  {Array.from({ length: totalSegments + 1 }, (_, i) => {
-                    const barSec = i * barGroupSec
-                    const hc = segHotcue.get(i)
-                    // Always play from bar start (hotcue mapping is label-only)
-                    const playSec = barSec
-                    const isActive = currentSegment === i
-                    const isPast = isThisPreviewing && i < currentSegment
-                    const isActiveCue =
-                      hc !== undefined && hc.hotcue === currentCueHotcue
-                    // Active: slot color. Past: orange tint. Hotcue segment (inactive): subtle purple tint
-                    const bg = isActive
-                      ? slotColor
-                      : isPast
-                        ? '#7a3d10'
-                        : hc
-                          ? isActiveCue
-                            ? slotColor
-                            : '#2a273f'
-                          : undefined
-                    const textColor = isActive
-                      ? '#1e1e2e'
-                      : isActiveCue
-                        ? '#ffffff'
-                        : isPast
-                          ? '#ffb060'
-                          : hc
-                            ? '#e0a0ff'
-                            : undefined
-                    const isLooping = isActive && slotInfo?.slot.loop != null
-                    return (
-                      <button
-                        key={i}
-                        onClick={() => {
-                          if (isActive && slotInfo) {
-                            if (slotInfo.slot.loop) {
-                              slotInfo.slot.clearLoop()
-                            } else {
-                              slotInfo.slot.setLoop(
-                                barSec,
-                                barSec + barGroupSec,
-                              )
-                            }
-                          } else {
-                            previewPlay(t, playSec)
-                          }
-                        }}
-                        style={{
-                          width: 32,
-                          minWidth: 32,
-                          background: bg,
-                          color: textColor,
-                          outline: isLooping
-                            ? `2px solid ${slotColor}`
-                            : undefined,
-                          outlineOffset: '-2px',
-                        }}
-                        className={`shrink-0 text-[10px] font-mono border-r border-[#1e1e2e] transition-colors text-center ${
-                          isActive || isActiveCue
-                            ? 'font-bold'
-                            : hc
-                              ? 'font-bold hover:bg-[#45475a]'
-                              : isPast
-                                ? 'hover:bg-[#9a4d18]'
-                                : 'bg-[#313244] text-[#6c7086] hover:bg-[#45475a] hover:text-[#cdd6f4]'
-                        }`}
-                        title={
-                          isLooping
-                            ? `ループ中 — クリックで解除`
-                            : isActive
-                              ? `クリックでループ開始`
-                              : hc
-                                ? `H${hc.hotcue} @ ${formatTime(hc.sec)}  (小節 ${i * gridBars + 1})`
-                                : `小節 ${i * gridBars + 1}  (${formatTime(barSec)})`
-                        }
-                      >
-                        {isLooping
-                          ? '⟳'
-                          : hc
-                            ? `H${hc.hotcue}`
-                            : i * gridBars + 1}
-                      </button>
-                    )
-                  })}
-                </div>
-              </div>
+                t={t}
+                slotIdx={slotIdx}
+                isPlaying={isPlaying}
+                slotColor={slotColor}
+                currentTimeSec={slotInfo?.slot.currentTimeSec ?? noopTimeSec}
+                loop={slotInfo?.slot.loop ?? null}
+                playbackRate={slotInfo?.slot.playbackRate ?? 1}
+                gridBars={gridBars}
+                onPlay={previewPlay}
+                setLoop={slotInfo?.slot.setLoop ?? noop2}
+                clearLoop={slotInfo?.slot.clearLoop ?? noop}
+              />
             )
           })}
         </div>
