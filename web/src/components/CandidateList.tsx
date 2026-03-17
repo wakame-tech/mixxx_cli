@@ -491,7 +491,7 @@ const TrackStrip = memo(function TrackStrip({
                 // Long press: toggle loop on this cell
                 if (isLooping) clearLoop()
                 else setLoop(barSec, barSec + barGroupSec)
-              }, 400)
+              }, 600)
             }}
             onPointerUp={() => {
               if (longPressTimerRef.current != null) {
