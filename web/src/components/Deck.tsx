@@ -62,6 +62,7 @@ export function Deck({
   const rafRef = useRef<number | null>(null)
   const loopRef = useRef<{ start: number; end: number } | null>(null)
   const volumeRef = useRef(1.0)
+  const playbackRateRef = useRef(1.0)
   const onSyncOffsetRef = useRef(onSyncOffset)
   useEffect(() => {
     onSyncOffsetRef.current = onSyncOffset
@@ -86,6 +87,8 @@ export function Deck({
       if (loop != null && t >= loop.end) {
         // Loop-back: always fire immediately
         audio.seekTo(loop.start)
+        // Some browsers (Safari) reset playbackRate on currentTime assignment — restore it
+        audio.setPlaybackRate(playbackRateRef.current)
         setPlayheadSec(loop.start)
         prevBeatIdxRef.current = null
       } else {
@@ -117,6 +120,7 @@ export function Deck({
   anchorSecRef.current = anchorSec
   const bpm = (track?.bpm ?? 0) * playbackRate
   beatIntervalRef.current = bpm > 0 ? 60.0 / bpm : 1
+  playbackRateRef.current = playbackRate
 
   // Expose live state to the other deck
   if (liveRef) {
@@ -236,6 +240,9 @@ export function Deck({
         Math.min(track.duration, current + bars * 4 * bi),
       )
       audio.seekTo(newSec)
+      // Some browsers (Safari) reset playbackRate on currentTime assignment — restore it
+      audio.setPlaybackRate(playbackRateRef.current)
+      prevBeatIdxRef.current = null
       setPlayheadSec(newSec)
     },
     [audio, track],
@@ -276,14 +283,18 @@ export function Deck({
                 {track.artist ?? '—'}
               </p>
               <div className='flex flex-wrap gap-2 mt-0.5 text-xs'>
-                <span className='text-gray-700 font-mono'>{track.bpm.toFixed(1)} BPM</span>
+                <span className='text-gray-700 font-mono'>
+                  {track.bpm.toFixed(1)} BPM
+                </span>
                 {targetBpm && targetBpm !== track.bpm && (
                   <span className='text-amber-600'>
                     →{targetBpm.toFixed(1)} (
                     {((targetBpm / track.bpm - 1) * 100).toFixed(1)}%)
                   </span>
                 )}
-                {track.key && <span className='text-gray-500'>{track.key}</span>}
+                {track.key && (
+                  <span className='text-gray-500'>{track.key}</span>
+                )}
               </div>
             </div>
 

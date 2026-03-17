@@ -36,7 +36,11 @@ function SortableRow({ entry }: { entry: MixEntry }) {
   }
 
   return (
-    <tr ref={setNodeRef} style={style} className='hover:bg-gray-50 border-b border-gray-100'>
+    <tr
+      ref={setNodeRef}
+      style={style}
+      className='hover:bg-gray-50 border-b border-gray-100'
+    >
       {/* drag handle */}
       <td
         {...attributes}
@@ -195,7 +199,9 @@ export const MixList = memo(function MixList() {
         <span className='text-xs font-semibold text-gray-700'>
           ミックスリスト
           {mixList.length > 0 && (
-            <span className='ml-1.5 text-gray-400 font-normal'>{mixList.length} トラック</span>
+            <span className='ml-1.5 text-gray-400 font-normal'>
+              {mixList.length} トラック
+            </span>
           )}
         </span>
         <button

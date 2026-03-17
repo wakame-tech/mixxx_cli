@@ -58,6 +58,7 @@ function usePlaybackSlot() {
   const [playbackRate, setPlaybackRate] = useState(1.0)
   const [gain, setGainState] = useState(0.5)
   const gainRef = useRef(0.5)
+  const playbackRateRef = useRef(1.0)
   const rafRef = useRef<number | null>(null)
   const beatIntervalRef = useRef(1)
   const prevBeatIdxRef = useRef<number | null>(null)
@@ -89,6 +90,7 @@ function usePlaybackSlot() {
     beatIntervalRef.current =
       pending.track.bpm > 0 ? 60.0 / pending.track.bpm : 1
     prevBeatIdxRef.current = null
+    playbackRateRef.current = pending.playbackRate
     audio.play(pending.sec, pending.playbackRate, gainRef.current)
     setSec(pending.sec)
     setPlaybackRate(pending.playbackRate)
@@ -112,6 +114,8 @@ function usePlaybackSlot() {
         t >= loopEndRef.current
       ) {
         audio.seekTo(loopStartRef.current)
+        // Some browsers (Safari) reset playbackRate on currentTime assignment — restore it
+        audio.setPlaybackRate(playbackRateRef.current)
         rafRef.current = requestAnimationFrame(tick)
         return
       }
@@ -135,6 +139,7 @@ function usePlaybackSlot() {
       if (location === t.location) {
         beatIntervalRef.current = t.bpm > 0 ? 60.0 / t.bpm : 1
         prevBeatIdxRef.current = null
+        playbackRateRef.current = playbackRate
         audio.play(s, playbackRate, gainRef.current)
         setSec(s)
         setPlaybackRate(playbackRate)
@@ -182,6 +187,9 @@ function usePlaybackSlot() {
         Math.min(trackRef.current.duration, cur + bars * 4 * bi),
       )
       audio.seekTo(newSec)
+      // Some browsers (Safari) reset playbackRate on currentTime assignment — restore it
+      audio.setPlaybackRate(playbackRateRef.current)
+      prevBeatIdxRef.current = null
       setSec(newSec)
     },
     [audio],
@@ -190,6 +198,7 @@ function usePlaybackSlot() {
   // Change playback rate without restarting (for BPM sync after 2nd track starts)
   const changeRate = useCallback(
     (rate: number) => {
+      playbackRateRef.current = rate
       audio.setPlaybackRate(rate)
       setPlaybackRate(rate)
     },
@@ -221,6 +230,10 @@ function usePlaybackSlot() {
       const cur = audio.currentTimeSec()
       const s = Math.max(0, cur + deltaSec)
       audio.seekTo(s)
+      // Some browsers (Safari) reset playbackRate on currentTime assignment — restore it
+      audio.setPlaybackRate(playbackRateRef.current)
+      // Reset beat index so RAF picks up the new position immediately
+      prevBeatIdxRef.current = null
       setSec(s)
     },
     [audio],
@@ -242,6 +255,9 @@ function usePlaybackSlot() {
     nudgeOffsetRef.current = 0
     setNudgeOffset(0)
     audio.seekTo(s)
+    // Some browsers (Safari) reset playbackRate on currentTime assignment — restore it
+    audio.setPlaybackRate(playbackRateRef.current)
+    prevBeatIdxRef.current = null
     setSec(s)
   }, [audio])
 
