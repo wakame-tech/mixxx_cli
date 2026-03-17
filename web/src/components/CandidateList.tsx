@@ -392,7 +392,8 @@ const TrackStrip = memo(function TrackStrip({
     const anchor = t.hot_cues[0]?.position_sec ?? 0
     const tick = () => {
       const s = currentTimeSec()
-      const seg = s >= anchor ? Math.floor((s - anchor) / barGroupSec) : -1
+      // Allow negative segment indices for content before the first hot-cue
+      const seg = Math.floor((s - anchor) / barGroupSec)
       if (seg !== prevSegRef.current) {
         prevSegRef.current = seg
         setLocalSec(s)
@@ -414,12 +415,15 @@ const TrackStrip = memo(function TrackStrip({
   const bi = t.bpm > 0 ? 60.0 / t.bpm : 1
   const barGroupSec = gridBars * 4 * bi
   const anchor = t.hot_cues[0]?.position_sec ?? 0
-  const totalSegments =
-    t.bpm > 0 ? Math.ceil((t.duration - anchor) / barGroupSec) : 0
-  const currentSegment =
-    isPlaying && localSec >= anchor
-      ? Math.floor((localSec - anchor) / barGroupSec)
-      : -1
+  // startSeg: segment index of the cell that covers t=0 (≤ 0 when anchor > 0)
+  const startSeg = t.bpm > 0 ? Math.floor(-anchor / barGroupSec) : 0
+  const endSeg = t.bpm > 0 ? Math.ceil((t.duration - anchor) / barGroupSec) : 0
+  const totalCells = endSeg - startSeg + 1
+  // currentSegment: actual segment index (can be negative), array index = seg - startSeg
+  const currentSegment = isPlaying
+    ? Math.floor((localSec - anchor) / barGroupSec)
+    : Number.MIN_SAFE_INTEGER
+  const currentArrayIdx = currentSegment - startSeg
   const currentCueHotcue = isPlaying
     ? t.hot_cues.reduce<{ hotcue: number; position_sec: number } | undefined>(
         (best, c) =>
@@ -435,30 +439,30 @@ const TrackStrip = memo(function TrackStrip({
     const m = new Map<number, { hotcue: number; sec: number }>()
     for (const cue of t.hot_cues) {
       const seg = Math.round((cue.position_sec - anchor) / barGroupSec)
-      const clamped = Math.max(0, Math.min(totalSegments, seg))
+      const arrayIdx = seg - startSeg
+      const clamped = Math.max(0, Math.min(totalCells - 1, arrayIdx))
       const existing = m.get(clamped)
-      const distNew = Math.abs(
-        cue.position_sec - (anchor + clamped * barGroupSec),
-      )
+      const clampedSec = anchor + (clamped + startSeg) * barGroupSec
+      const distNew = Math.abs(cue.position_sec - clampedSec)
       const distOld = existing
-        ? Math.abs(existing.sec - (anchor + clamped * barGroupSec))
+        ? Math.abs(existing.sec - clampedSec)
         : Infinity
       if (distNew < distOld)
         m.set(clamped, { hotcue: cue.hotcue, sec: cue.position_sec })
     }
     return m
-  }, [t.hot_cues, anchor, barGroupSec, totalSegments])
+  }, [t.hot_cues, anchor, startSeg, barGroupSec, totalCells])
 
   return (
     <div
       className='flex flex-1 overflow-x-auto items-stretch bg-gray-50'
       style={{ scrollbarWidth: 'none' }}
     >
-      {Array.from({ length: totalSegments + 1 }, (_, i) => {
-        const barSec = anchor + i * barGroupSec
-        const hc = segHotcue.get(i)
-        const isActive = currentSegment === i
-        const isPast = isPlaying && i < currentSegment
+      {Array.from({ length: totalCells }, (_, j) => {
+        const barSec = Math.max(0, anchor + (j + startSeg) * barGroupSec)
+        const hc = segHotcue.get(j)
+        const isActive = j === currentArrayIdx
+        const isPast = isPlaying && j < currentArrayIdx
         const isActiveCue = hc !== undefined && hc.hotcue === currentCueHotcue
         const isLooping = isActive && loop != null
         const bg = isActive
@@ -481,7 +485,7 @@ const TrackStrip = memo(function TrackStrip({
                 : undefined
         return (
           <button
-            key={i}
+            key={j}
             onPointerDown={(e) => {
               e.currentTarget.setPointerCapture(e.pointerId)
               longPressDidFireRef.current = false
@@ -538,11 +542,11 @@ const TrackStrip = memo(function TrackStrip({
                 : isActive
                   ? `長押しでループ開始`
                   : hc
-                    ? `H${hc.hotcue} @ ${formatTime(hc.sec)}  (小節 ${i * gridBars + 1})`
-                    : `小節 ${i * gridBars + 1}  (${formatTime(barSec)})`
+                    ? `H${hc.hotcue} @ ${formatTime(hc.sec)}  (小節 ${(j + startSeg) * gridBars + 1})`
+                    : `小節 ${(j + startSeg) * gridBars + 1}  (${formatTime(barSec)})`
             }
           >
-            {isLooping ? '⟳' : hc ? `H${hc.hotcue}` : i * gridBars + 1}
+            {isLooping ? '⟳' : hc ? `H${hc.hotcue}` : (j + startSeg) * gridBars + 1}
             {isActive && (
               <span
                 key={beatKey}
