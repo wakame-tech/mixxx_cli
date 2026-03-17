@@ -25,30 +25,30 @@ export default function App() {
   )
 
   return (
-    <div className='flex flex-col h-screen bg-[#11111b] text-[#cdd6f4] overflow-hidden'>
+    <div className='flex flex-col h-screen bg-white text-gray-900 overflow-hidden'>
       {/* Header */}
-      <header className='flex flex-wrap items-center gap-3 px-4 py-2 bg-[#1e1e2e] border-b border-[#313244] shrink-0'>
-        <span className='font-bold text-[#cba6f7] text-sm tracking-wide'>
+      <header className='flex flex-wrap items-center gap-4 px-4 py-2 bg-white border-b border-gray-200 shrink-0'>
+        <span className='font-semibold text-gray-900 text-sm tracking-tight'>
           DJ Mix Planner
         </span>
-        <label className='flex items-center gap-1 text-xs text-[#6c7086]'>
-          BPM±
+        <div className='flex items-center gap-1'>
+          <label className='text-xs text-gray-400'>BPM ±</label>
           <input
             type='number'
             min={0}
             max={20}
             value={bpmRange}
             onChange={(e) => setBpmRange(Number(e.target.value))}
-            className='w-10 bg-[#313244] rounded px-1 py-0.5 text-[#89b4fa] text-xs text-center'
+            className='w-10 bg-gray-100 rounded px-1.5 py-0.5 text-gray-700 text-xs text-center focus:outline-none focus:ring-1 focus:ring-gray-300'
           />
-          %
-        </label>
+          <span className='text-xs text-gray-400'>%</span>
+        </div>
         <input
           type='text'
-          placeholder='タイトル / アーティスト検索…'
+          placeholder='タイトル / アーティスト…'
           value={searchQuery}
           onChange={(e) => setSearchQuery(e.target.value)}
-          className='bg-[#313244] rounded px-2 py-0.5 text-xs text-[#cdd6f4] placeholder-[#6c7086] w-48 focus:outline-none focus:ring-1 focus:ring-[#89b4fa]'
+          className='bg-gray-100 rounded px-2.5 py-1 text-xs text-gray-700 placeholder-gray-400 w-52 focus:outline-none focus:ring-1 focus:ring-gray-300'
         />
         <select
           value={candidatePlaylistId ?? ''}
@@ -57,7 +57,7 @@ export default function App() {
               e.target.value ? Number(e.target.value) : null,
             )
           }
-          className='bg-[#313244] rounded px-2 py-0.5 text-xs text-[#cdd6f4] focus:outline-none focus:ring-1 focus:ring-[#89b4fa]'
+          className='bg-gray-100 rounded px-2.5 py-1 text-xs text-gray-700 focus:outline-none focus:ring-1 focus:ring-gray-300'
         >
           <option value=''>全ライブラリ</option>
           {filteredPlaylists.map((pl) => (

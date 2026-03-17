@@ -117,7 +117,7 @@ export const BeatGrid = memo(function BeatGrid({
   }
 
   if (duration <= 0 || bpm <= 0) {
-    return <div className='w-full h-full bg-[#1e1e2e] rounded' />
+    return <div className='w-full h-full bg-gray-100 rounded' />
   }
 
   return (
@@ -141,17 +141,17 @@ export const BeatGrid = memo(function BeatGrid({
             className='relative h-full flex-1 flex flex-col justify-end'
             style={{
               backgroundColor: isCurrent
-                ? 'rgba(250,179,135,0.5)'
+                ? '#fed7aa'
                 : isPlayed
-                  ? 'rgba(250,179,135,0.33)'
+                  ? '#fef9c3'
                   : isBar
-                    ? '#252535'
-                    : '#1e1e2e',
-              borderLeft: isBar ? '1px solid #585b70' : '1px solid #313244',
+                    ? '#f1f5f9'
+                    : '#f9fafb',
+              borderLeft: isBar ? '1px solid #cbd5e1' : '1px solid #e5e7eb',
             }}
           >
             {isBar && (
-              <span className='text-[8px] font-mono text-[#585b70] leading-none pb-0.5 pl-0.5 pointer-events-none'>
+              <span className='text-[8px] font-mono text-gray-400 leading-none pb-0.5 pl-0.5 pointer-events-none'>
                 {absBarNum}
               </span>
             )}
@@ -160,7 +160,7 @@ export const BeatGrid = memo(function BeatGrid({
       })}
 
       {/* Right edge */}
-      <div className='absolute right-0 top-0 bottom-0 w-px bg-[#585b70]' />
+      <div className='absolute right-0 top-0 bottom-0 w-px bg-gray-300' />
 
       {/* HotCue markers */}
       {visibleCues.map((cue) => {
@@ -170,8 +170,8 @@ export const BeatGrid = memo(function BeatGrid({
         const color = isBegin
           ? '#60a5fa'
           : isEnd
-            ? '#f87171'
-            : (CUE_COLORS[cue.cue_type] ?? '#cba6f7')
+            ? '#ef4444'
+            : (CUE_COLORS[cue.cue_type] ?? '#8b5cf6')
         return (
           <div
             key={cue.hotcue}
@@ -216,7 +216,7 @@ export const BeatGrid = memo(function BeatGrid({
 
       {/* Position label top-right */}
       {posLabel && (
-        <div className='absolute top-0 right-0 text-[11px] font-bold font-mono text-[#cdd6f4] bg-[#1e1e2e]/60 px-1 leading-4 pointer-events-none'>
+        <div className='absolute top-0 right-0 text-[11px] font-bold font-mono text-gray-700 bg-white/80 px-1 leading-4 pointer-events-none'>
           {posLabel}
         </div>
       )}

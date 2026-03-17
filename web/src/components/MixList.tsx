@@ -9,7 +9,6 @@ import {
   type DragEndEvent,
 } from '@dnd-kit/core'
 import {
-  arrayMove,
   SortableContext,
   sortableKeyboardCoordinates,
   useSortable,
@@ -37,23 +36,23 @@ function SortableRow({ entry }: { entry: MixEntry }) {
   }
 
   return (
-    <tr ref={setNodeRef} style={style} className='hover:bg-[#313244]'>
+    <tr ref={setNodeRef} style={style} className='hover:bg-gray-50 border-b border-gray-100'>
       {/* drag handle */}
       <td
         {...attributes}
         {...listeners}
-        className='px-2 py-1 text-[#6c7086] cursor-grab text-xs select-none'
+        className='px-2 py-1.5 text-gray-300 cursor-grab text-xs select-none'
       >
         ⋮⋮
       </td>
-      <td className='px-2 py-1 text-xs text-[#6c7086] font-mono'>
+      <td className='px-2 py-1.5 text-xs text-gray-400 font-mono w-7 text-right'>
         {entry.position + 1}
       </td>
-      <td className='px-2 py-1 text-xs text-[#cdd6f4] max-w-[12rem] truncate'>
+      <td className='px-2 py-1.5 text-xs text-gray-900 max-w-[14rem] truncate font-medium'>
         {entry.title}
       </td>
-      {/* begin hotcue */}
-      <td className='px-2 py-1'>
+      {/* begin hotcue — 開始キュー: sky (action color for "in") */}
+      <td className='px-2 py-1.5'>
         <input
           type='number'
           min={0}
@@ -64,11 +63,11 @@ function SortableRow({ entry }: { entry: MixEntry }) {
               begin_hotcue: Number(e.target.value),
             })
           }
-          className='w-10 bg-[#313244] text-[#89b4fa] text-xs rounded px-1 py-0.5 text-center'
+          className='w-10 bg-sky-50 text-sky-700 text-xs rounded px-1 py-0.5 text-center focus:outline-none focus:ring-1 focus:ring-sky-300'
         />
       </td>
-      {/* end hotcue */}
-      <td className='px-2 py-1'>
+      {/* end hotcue — 終了キュー: rose (action color for "out") */}
+      <td className='px-2 py-1.5'>
         <input
           type='number'
           min={0}
@@ -79,11 +78,11 @@ function SortableRow({ entry }: { entry: MixEntry }) {
               end_hotcue: Number(e.target.value),
             })
           }
-          className='w-10 bg-[#313244] text-[#f87171] text-xs rounded px-1 py-0.5 text-center'
+          className='w-10 bg-rose-50 text-rose-700 text-xs rounded px-1 py-0.5 text-center focus:outline-none focus:ring-1 focus:ring-rose-300'
         />
       </td>
       {/* bpm */}
-      <td className='px-2 py-1'>
+      <td className='px-2 py-1.5'>
         <input
           type='number'
           step='0.1'
@@ -94,11 +93,11 @@ function SortableRow({ entry }: { entry: MixEntry }) {
               bpm: e.target.value ? Number(e.target.value) : null,
             })
           }
-          className='w-16 bg-[#313244] text-[#89b4fa] text-xs rounded px-1 py-0.5 font-mono'
+          className='w-16 bg-gray-100 text-gray-700 text-xs rounded px-1 py-0.5 font-mono focus:outline-none focus:ring-1 focus:ring-gray-300'
         />
       </td>
-      {/* to_bpm */}
-      <td className='px-2 py-1'>
+      {/* to_bpm — 目標BPM: amber (変化の状態色) */}
+      <td className='px-2 py-1.5'>
         <input
           type='number'
           step='0.1'
@@ -109,11 +108,11 @@ function SortableRow({ entry }: { entry: MixEntry }) {
               to_bpm: e.target.value ? Number(e.target.value) : null,
             })
           }
-          className='w-16 bg-[#313244] text-[#f9e2af] text-xs rounded px-1 py-0.5 font-mono'
+          className='w-16 bg-amber-50 text-amber-700 text-xs rounded px-1 py-0.5 font-mono focus:outline-none focus:ring-1 focus:ring-amber-300'
         />
       </td>
       {/* crossfade */}
-      <td className='px-2 py-1'>
+      <td className='px-2 py-1.5'>
         <input
           type='number'
           step='500'
@@ -123,35 +122,37 @@ function SortableRow({ entry }: { entry: MixEntry }) {
               crossfade: Number(e.target.value),
             })
           }
-          className='w-16 bg-[#313244] text-[#cba6f7] text-xs rounded px-1 py-0.5 font-mono'
+          className='w-16 bg-gray-100 text-gray-700 text-xs rounded px-1 py-0.5 font-mono focus:outline-none focus:ring-1 focus:ring-gray-300'
         />
       </td>
       {/* actions */}
-      <td className='px-2 py-1 flex gap-1'>
-        <button
-          onClick={() =>
-            setDeckA({
-              id: entry.id,
-              title: entry.title,
-              bpm: entry.bpm ?? 0,
-              artist: null,
-              duration: 0,
-              samplerate: 44100,
-              key: null,
-              hot_cues: [],
-              location: null,
-            })
-          }
-          className='text-[10px] px-1.5 py-0.5 bg-[#313244] text-[#89b4fa] rounded hover:bg-[#45475a]'
-        >
-          A
-        </button>
-        <button
-          onClick={() => removeFromMixList(entry.position)}
-          className='text-[10px] px-1.5 py-0.5 bg-[#313244] text-[#f38ba8] rounded hover:bg-[#45475a]'
-        >
-          ✕
-        </button>
+      <td className='px-2 py-1.5'>
+        <div className='flex gap-1'>
+          <button
+            onClick={() =>
+              setDeckA({
+                id: entry.id,
+                title: entry.title,
+                bpm: entry.bpm ?? 0,
+                artist: null,
+                duration: 0,
+                samplerate: 44100,
+                key: null,
+                hot_cues: [],
+                location: null,
+              })
+            }
+            className='text-[10px] px-1.5 py-0.5 bg-gray-100 text-gray-600 rounded hover:bg-gray-200 transition-colors'
+          >
+            A
+          </button>
+          <button
+            onClick={() => removeFromMixList(entry.position)}
+            className='text-[10px] px-1.5 py-0.5 bg-gray-100 text-red-500 rounded hover:bg-red-50 transition-colors'
+          >
+            ✕
+          </button>
+        </div>
       </td>
     </tr>
   )
@@ -189,23 +190,26 @@ export const MixList = memo(function MixList() {
   }
 
   return (
-    <div className='flex flex-col gap-2 p-3 bg-[#181825] border-t border-[#313244]'>
+    <div className='flex flex-col gap-2 p-3 bg-white border-t border-gray-200'>
       <div className='flex items-center justify-between'>
-        <span className='text-xs font-bold text-[#cdd6f4]'>
-          ミックスリスト ({mixList.length} トラック)
+        <span className='text-xs font-semibold text-gray-700'>
+          ミックスリスト
+          {mixList.length > 0 && (
+            <span className='ml-1.5 text-gray-400 font-normal'>{mixList.length} トラック</span>
+          )}
         </span>
         <button
           onClick={exportJson}
           disabled={mixList.length === 0}
-          className='text-xs px-3 py-1 bg-[#a6e3a1] text-[#1e1e2e] rounded font-bold disabled:opacity-30 hover:bg-[#94e2d5] transition-colors'
+          className='text-xs px-3 py-1 bg-gray-900 text-white rounded font-medium disabled:opacity-30 hover:bg-gray-700 transition-colors'
         >
-          ↓ mix.json エクスポート
+          mix.json をエクスポート
         </button>
       </div>
 
       {mixList.length === 0 ? (
-        <p className='text-[#6c7086] text-xs'>
-          デッキ A/B で試聴し「確定 →」ボタンで追加
+        <p className='text-gray-400 text-xs py-1'>
+          デッキで試聴し「確定 →」ボタンで追加
         </p>
       ) : (
         <div className='overflow-x-auto'>
@@ -216,16 +220,16 @@ export const MixList = memo(function MixList() {
           >
             <table className='w-full text-left border-collapse min-w-max'>
               <thead>
-                <tr className='text-[10px] text-[#6c7086] uppercase'>
-                  <th className='px-2 py-1 w-6' />
-                  <th className='px-2 py-1'>#</th>
-                  <th className='px-2 py-1'>タイトル</th>
-                  <th className='px-2 py-1 text-[#89b4fa]'>Begin HC</th>
-                  <th className='px-2 py-1 text-[#f87171]'>End HC</th>
-                  <th className='px-2 py-1'>BPM</th>
-                  <th className='px-2 py-1'>→ BPM</th>
-                  <th className='px-2 py-1'>CF (ms)</th>
-                  <th className='px-2 py-1' />
+                <tr className='text-[10px] text-gray-400 uppercase tracking-wide border-b border-gray-200'>
+                  <th className='px-2 py-1.5 w-6' />
+                  <th className='px-2 py-1.5'>#</th>
+                  <th className='px-2 py-1.5'>タイトル</th>
+                  <th className='px-2 py-1.5 text-sky-600'>Begin HC</th>
+                  <th className='px-2 py-1.5 text-rose-500'>End HC</th>
+                  <th className='px-2 py-1.5'>BPM</th>
+                  <th className='px-2 py-1.5 text-amber-600'>→ BPM</th>
+                  <th className='px-2 py-1.5'>CF (ms)</th>
+                  <th className='px-2 py-1.5' />
                 </tr>
               </thead>
               <SortableContext

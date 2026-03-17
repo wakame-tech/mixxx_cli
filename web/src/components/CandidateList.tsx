@@ -366,7 +366,7 @@ const TrackStrip = memo(function TrackStrip({
 
   return (
     <div
-      className='flex flex-1 overflow-x-auto items-stretch bg-[#181825]'
+      className='flex flex-1 overflow-x-auto items-stretch bg-gray-50'
       style={{ scrollbarWidth: 'none' }}
     >
       {Array.from({ length: totalSegments + 1 }, (_, i) => {
@@ -379,20 +379,20 @@ const TrackStrip = memo(function TrackStrip({
         const bg = isActive
           ? slotColor
           : isPast
-            ? '#7a3d10'
+            ? '#fde68a'
             : hc
               ? isActiveCue
                 ? slotColor
-                : '#2a273f'
+                : '#ede9fe'
               : undefined
         const textColor = isActive
-          ? '#1e1e2e'
+          ? '#ffffff'
           : isActiveCue
-            ? '#ffffff'
+            ? slotColor
             : isPast
-              ? '#ffb060'
+              ? '#92400e'
               : hc
-                ? '#e0a0ff'
+                ? '#7c3aed'
                 : undefined
         return (
           <button
@@ -413,14 +413,14 @@ const TrackStrip = memo(function TrackStrip({
               outline: isLooping ? `2px solid ${slotColor}` : undefined,
               outlineOffset: '-2px',
             }}
-            className={`shrink-0 text-[10px] font-mono border-r border-[#1e1e2e] transition-colors text-center ${
+            className={`shrink-0 text-[10px] font-mono border-r border-gray-200 transition-colors text-center ${
               isActive || isActiveCue
                 ? 'font-bold'
                 : hc
-                  ? 'font-bold hover:bg-[#45475a]'
+                  ? 'font-bold hover:bg-gray-200'
                   : isPast
-                    ? 'hover:bg-[#9a4d18]'
-                    : 'bg-[#313244] text-[#6c7086] hover:bg-[#45475a] hover:text-[#cdd6f4]'
+                    ? 'hover:bg-amber-200'
+                    : 'bg-gray-100 text-gray-400 hover:bg-gray-200 hover:text-gray-600'
             }`}
             title={
               isLooping
@@ -475,52 +475,52 @@ const TrackRow = memo(function TrackRow({
 }: TrackRowProps) {
   const deltaColor =
     Math.abs(t.bpmDelta) < 2
-      ? '#a6e3a1'
+      ? '#059669'
       : Math.abs(t.bpmDelta) < 5
-        ? '#f9e2af'
-        : '#f38ba8'
+        ? '#d97706'
+        : '#dc2626'
 
   return (
     <div
-      className={`flex border-b border-[#313244] min-h-0${
+      className={`flex border-b border-gray-100 min-h-0${
         isPlaying ? ' sticky top-0 bottom-0 z-10' : ''
       }`}
     >
       {/* Left: track info */}
       <div
-        className='w-44 shrink-0 px-2 py-1.5 flex flex-col justify-center gap-0.5 border-r border-[#313244]'
-        style={{ background: isPlaying ? '#383850' : '#1e1e2e' }}
+        className='w-44 shrink-0 px-2 py-1.5 flex flex-col justify-center gap-0.5 border-r border-gray-100'
+        style={{ background: isPlaying ? '#f0f9ff' : '#ffffff' }}
       >
         <div className='flex items-center gap-1 min-w-0'>
           {slotIdx !== null && (
             <span
-              className='shrink-0 px-1 py-0.5 text-[10px] font-bold rounded'
-              style={{ background: slotColor, color: '#1e1e2e' }}
+              className='shrink-0 px-1 py-0.5 text-[10px] font-bold rounded text-white'
+              style={{ background: slotColor }}
             >
               {slotIdx}
             </span>
           )}
-          <div className='text-xs text-[#cdd6f4] truncate font-semibold'>
+          <div className='text-xs text-gray-900 truncate font-semibold'>
             {t.title}
           </div>
         </div>
-        <div className='text-[10px] text-[#6c7086] truncate'>
+        <div className='text-[10px] text-gray-500 truncate'>
           {t.artist ?? '—'}
         </div>
         <div className='flex gap-x-2 text-[10px] font-mono'>
-          <span className='text-[#89b4fa]'>{t.bpm.toFixed(1)}</span>
+          <span className='text-gray-700'>{t.bpm.toFixed(1)}</span>
           <span style={{ color: deltaColor }}>
             {t.bpmDelta > 0 ? '+' : ''}
             {t.bpmDelta.toFixed(1)}
           </span>
-          <span className='text-[#6c7086]'>{formatTime(t.duration)}</span>
+          <span className='text-gray-400'>{formatTime(t.duration)}</span>
         </div>
       </div>
       {/* Strip */}
       <TrackStrip
         t={t}
         isPlaying={isPlaying}
-        slotColor={slotIdx !== null ? slotColor : '#cba6f7'}
+        slotColor={slotIdx !== null ? slotColor : '#8b5cf6'}
         currentTimeSec={currentTimeSec}
         loop={loop}
         gridBars={gridBars}
@@ -764,10 +764,10 @@ export const CandidateList = memo(function CandidateList() {
   return (
     <div className='flex flex-col h-full overflow-hidden'>
       {/* Sort bar */}
-      <div className='flex items-center gap-1 mb-1 px-1 shrink-0 flex-wrap'>
-        <span className='text-xs font-bold text-[#a6e3a1] mr-1'>候補</span>
+      <div className='flex items-center gap-1 mb-1 px-1 shrink-0 flex-wrap border-b border-gray-100 pb-1'>
+        <span className='text-xs font-semibold text-gray-700 mr-1'>候補</span>
         {filtered.length > 0 && (
-          <span className='text-[10px] text-[#6c7086] mr-2'>
+          <span className='text-[10px] text-gray-400 mr-2'>
             {filtered.length}件
           </span>
         )}
@@ -777,23 +777,24 @@ export const CandidateList = memo(function CandidateList() {
             onClick={() => toggleSort(key)}
             className={`px-1.5 py-0.5 text-[10px] rounded transition-colors ${
               sortKey === key
-                ? 'bg-[#45475a] text-[#cdd6f4]'
-                : 'bg-[#1e1e2e] text-[#6c7086] hover:text-[#cdd6f4]'
+                ? 'bg-gray-200 text-gray-900 font-medium'
+                : 'text-gray-400 hover:text-gray-700'
             }`}
           >
             {label}
             {sortInd(key)}
           </button>
         ))}
-        <span className='text-[10px] text-[#6c7086] ml-2 mr-0.5'>グリッド</span>
+        <span className='text-[10px] text-gray-300 ml-2 mr-0.5'>|</span>
+        <span className='text-[10px] text-gray-400 mr-0.5'>グリッド</span>
         {([1, 2, 4, 8] as const).map((b) => (
           <button
             key={b}
             onClick={() => setGridBars(b)}
             className={`px-1.5 py-0.5 text-[10px] rounded transition-colors ${
               gridBars === b
-                ? 'bg-[#cba6f7] text-[#1e1e2e] font-bold'
-                : 'bg-[#1e1e2e] text-[#6c7086] hover:text-[#cdd6f4]'
+                ? 'bg-violet-100 text-violet-700 font-bold'
+                : 'text-gray-400 hover:text-gray-700'
             }`}
             title={`グリッド幅: ${b}小節`}
           >
@@ -804,16 +805,16 @@ export const CandidateList = memo(function CandidateList() {
 
       {/* List */}
       {isLoading ? (
-        <div className='text-[#6c7086] text-xs px-2'>読み込み中…</div>
+        <div className='text-gray-400 text-xs px-2 py-4'>読み込み中…</div>
       ) : filtered.length === 0 ? (
-        <div className='text-[#6c7086] text-xs px-2'>候補なし</div>
+        <div className='text-gray-400 text-xs px-2 py-4'>候補なし</div>
       ) : (
         <div className='overflow-y-auto flex-1'>
           {visible.map((t) => {
             const slotInfo = getSlot(t.id, t.location)
             const slotIdx = (slotInfo?.idx ?? null) as 1 | 2 | null
             const isPlaying = slotInfo?.slot.isPlaying ?? false
-            const slotColor = slotIdx === 1 ? '#89dceb' : '#cba6f7'
+            const slotColor = slotIdx === 1 ? '#0ea5e9' : '#8b5cf6'
             return (
               <TrackRow
                 key={t.id}
@@ -835,11 +836,11 @@ export const CandidateList = memo(function CandidateList() {
       )}
 
       {/* Fixed footer: always show both decks */}
-      <div className='shrink-0 border-t border-[#313244] bg-[#181825] flex divide-x divide-[#313244]'>
+      <div className='shrink-0 border-t border-gray-200 bg-white flex divide-x divide-gray-100'>
         {(
           [
-            { slot: slot1, idx: 1, sc: '#89dceb' },
-            { slot: slot2, idx: 2, sc: '#cba6f7' },
+            { slot: slot1, idx: 1, sc: '#0ea5e9' },
+            { slot: slot2, idx: 2, sc: '#8b5cf6' },
           ] as const
         ).map(({ slot, idx, sc }) => {
           if (!slot.track) {
@@ -849,12 +850,12 @@ export const CandidateList = memo(function CandidateList() {
                 className='flex-1 flex items-center gap-2 px-2 py-1 min-w-0 opacity-30'
               >
                 <span
-                  className='shrink-0 px-1.5 py-0.5 text-[10px] font-bold rounded'
-                  style={{ background: sc, color: '#1e1e2e' }}
+                  className='shrink-0 px-1.5 py-0.5 text-[10px] font-bold rounded text-white'
+                  style={{ background: sc }}
                 >
                   {idx}
                 </span>
-                <span className='text-[10px] text-[#6c7086]'>— 未選択 —</span>
+                <span className='text-[10px] text-gray-400'>— 未選択 —</span>
               </div>
             )
           }
@@ -864,25 +865,25 @@ export const CandidateList = memo(function CandidateList() {
               className='flex-1 flex items-center gap-2 px-2 py-1 min-w-0'
             >
               <span
-                className='shrink-0 px-1.5 py-0.5 text-[10px] font-bold rounded'
-                style={{ background: sc, color: '#1e1e2e' }}
+                className='shrink-0 px-1.5 py-0.5 text-[10px] font-bold rounded text-white'
+                style={{ background: sc }}
               >
                 {idx}
               </span>
               <div className='flex-1 min-w-0'>
-                <div className='text-xs text-[#cdd6f4] truncate font-semibold'>
+                <div className='text-xs text-gray-900 truncate font-semibold'>
                   {slot.track.title}
                 </div>
-                <div className='text-[10px] text-[#6c7086] font-mono'>
+                <div className='text-[10px] text-gray-500 font-mono'>
                   {slot.track.bpm.toFixed(1)} BPM
                   {Math.abs(slot.playbackRate - 1) > 0.005 && (
-                    <span className='text-[#f9e2af] ml-1'>
+                    <span className='text-amber-600 ml-1'>
                       ×{slot.playbackRate.toFixed(3)}
                     </span>
                   )}
                 </div>
               </div>
-              <span className='shrink-0 text-[10px] font-mono text-[#6c7086]'>
+              <span className='shrink-0 text-[10px] font-mono text-gray-400'>
                 {formatTime(slot.sec)}
               </span>
               {slot.isPlaying && slot.track && (
@@ -893,7 +894,7 @@ export const CandidateList = memo(function CandidateList() {
                         -60 / (slot.track!.bpm * slot.playbackRate) / 4,
                       )
                     }
-                    className='shrink-0 px-1 py-0.5 text-[10px] rounded font-mono bg-[#313244] text-[#cdd6f4] hover:bg-[#45475a]'
+                    className='shrink-0 px-1 py-0.5 text-[10px] rounded font-mono bg-gray-100 text-gray-600 hover:bg-gray-200'
                     title='−1/4拍ずらす'
                   >
                     ◄
@@ -907,8 +908,8 @@ export const CandidateList = memo(function CandidateList() {
                         onClick={() => slot.resetNudge()}
                         className='shrink-0 px-1.5 py-0.5 text-[10px] rounded font-mono transition-colors'
                         style={{
-                          background: nonZero ? '#f9e2af22' : '#313244',
-                          color: nonZero ? '#f9e2af' : '#45475a',
+                          background: nonZero ? '#fef3c7' : '#f3f4f6',
+                          color: nonZero ? '#92400e' : '#9ca3af',
                           minWidth: 42,
                         }}
                         title='ズレリセット'
@@ -923,7 +924,7 @@ export const CandidateList = memo(function CandidateList() {
                     onClick={() =>
                       slot.nudge(60 / (slot.track!.bpm * slot.playbackRate) / 4)
                     }
-                    className='shrink-0 px-1 py-0.5 text-[10px] rounded font-mono bg-[#313244] text-[#cdd6f4] hover:bg-[#45475a]'
+                    className='shrink-0 px-1 py-0.5 text-[10px] rounded font-mono bg-gray-100 text-gray-600 hover:bg-gray-200'
                     title='+1/4拍ずらす'
                   >
                     ►
@@ -937,7 +938,8 @@ export const CandidateList = memo(function CandidateList() {
                 step={0.01}
                 value={slot.gain}
                 onChange={(e) => slot.setVolume(Number(e.target.value))}
-                className='w-16 accent-[#cba6f7]'
+                className='w-16'
+                style={{ accentColor: sc }}
                 title={`音量 ${Math.round(slot.gain * 100)}%`}
               />
               {(['low', 'mid', 'high'] as const).map((band) => {
@@ -949,8 +951,8 @@ export const CandidateList = memo(function CandidateList() {
                     onClick={() => slot.toggleEq(band)}
                     className='shrink-0 px-1.5 py-0.5 text-[10px] rounded font-bold transition-colors'
                     style={{
-                      background: killed ? '#f38ba8' : '#313244',
-                      color: killed ? '#1e1e2e' : '#6c7086',
+                      background: killed ? '#fee2e2' : '#f3f4f6',
+                      color: killed ? '#dc2626' : '#9ca3af',
                     }}
                     title={`${label === 'L' ? '低域' : label === 'M' ? '中域' : '高域'} ${killed ? 'KILL中' : 'KILL'}`}
                   >
@@ -961,7 +963,7 @@ export const CandidateList = memo(function CandidateList() {
               {/* Sync to other slot */}
               {(() => {
                 const otherSlot = idx === 1 ? slot2 : slot1
-                const otherSc = idx === 1 ? '#cba6f7' : '#89dceb'
+                const otherSc = idx === 1 ? '#8b5cf6' : '#0ea5e9'
                 const otherIdx = idx === 1 ? 2 : 1
                 const canSync =
                   slot.isPlaying &&
@@ -977,11 +979,8 @@ export const CandidateList = memo(function CandidateList() {
                       slot.changeRate(targetBpm / slot.track.bpm)
                     }}
                     disabled={!canSync}
-                    className='shrink-0 px-1.5 py-0.5 text-[9px] rounded font-mono transition-colors disabled:opacity-20'
-                    style={{
-                      background: canSync ? '#313244' : '#313244',
-                      color: otherSc,
-                    }}
+                    className='shrink-0 px-1.5 py-0.5 text-[9px] rounded font-mono transition-colors disabled:opacity-20 bg-gray-100 hover:bg-gray-200'
+                    style={{ color: otherSc }}
                     title={`→${otherIdx} のBPMに合わせる`}
                   >
                     →{otherIdx}
@@ -991,7 +990,7 @@ export const CandidateList = memo(function CandidateList() {
               <button
                 onClick={() => slot.stop()}
                 disabled={!slot.isPlaying}
-                className='shrink-0 px-2 py-0.5 text-xs rounded font-semibold bg-[#f38ba8] text-[#1e1e2e] hover:bg-[#eba0ac] disabled:opacity-30'
+                className='shrink-0 px-2 py-0.5 text-xs rounded font-medium bg-red-500 text-white hover:bg-red-600 disabled:opacity-30 transition-colors'
               >
                 ■
               </button>

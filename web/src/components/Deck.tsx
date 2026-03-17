@@ -242,48 +242,48 @@ export function Deck({
   )
 
   return (
-    <div className='flex gap-3 p-3 bg-[#1e1e2e] border border-[#313244] rounded-lg min-w-0 items-stretch'>
+    <div className='flex gap-3 p-3 bg-white border border-gray-200 rounded-lg min-w-0 items-stretch'>
       {/* Left column: info + controls (20%) */}
       <div className='flex flex-col gap-1.5 w-1/5 shrink-0 min-w-0'>
         {/* Label row */}
         <div className='flex items-center gap-2'>
           <span
             className={`text-xs font-bold px-2 py-0.5 rounded ${
-              isDeckA ? 'bg-blue-600 text-white' : 'bg-amber-500 text-black'
+              isDeckA ? 'bg-sky-500 text-white' : 'bg-violet-500 text-white'
             }`}
           >
             {label}
           </span>
           {track && (
-            <span className='text-xs text-[#6c7086]'>
+            <span className='text-xs text-gray-400'>
               {formatTime(track.duration)}
             </span>
           )}
         </div>
 
         {!track ? (
-          <div className='flex items-center justify-center h-20 text-[#6c7086] text-sm'>
+          <div className='flex items-center justify-center h-20 text-gray-400 text-sm'>
             トラック未選択
           </div>
         ) : (
           <>
             {/* Track info */}
             <div className='min-w-0'>
-              <p className='font-semibold text-sm text-[#cdd6f4] truncate'>
+              <p className='font-semibold text-sm text-gray-900 truncate'>
                 {track.title}
               </p>
-              <p className='text-xs text-[#6c7086] truncate'>
+              <p className='text-xs text-gray-500 truncate'>
                 {track.artist ?? '—'}
               </p>
-              <div className='flex flex-wrap gap-2 mt-0.5 text-xs text-[#89b4fa]'>
-                <span>{track.bpm.toFixed(1)} BPM</span>
+              <div className='flex flex-wrap gap-2 mt-0.5 text-xs'>
+                <span className='text-gray-700 font-mono'>{track.bpm.toFixed(1)} BPM</span>
                 {targetBpm && targetBpm !== track.bpm && (
-                  <span className='text-[#f9e2af]'>
+                  <span className='text-amber-600'>
                     →{targetBpm.toFixed(1)} (
                     {((targetBpm / track.bpm - 1) * 100).toFixed(1)}%)
                   </span>
                 )}
-                {track.key && <span>{track.key}</span>}
+                {track.key && <span className='text-gray-500'>{track.key}</span>}
               </div>
             </div>
 
@@ -298,8 +298,10 @@ export function Deck({
                   }}
                   className={`px-2 py-0.5 text-xs rounded font-mono transition-colors ${
                     cue.hotcue === selectedHotcue
-                      ? 'bg-[#89b4fa] text-[#1e1e2e]'
-                      : 'bg-[#313244] text-[#cdd6f4] hover:bg-[#45475a]'
+                      ? isDeckA
+                        ? 'bg-sky-500 text-white'
+                        : 'bg-violet-500 text-white'
+                      : 'bg-gray-100 text-gray-600 hover:bg-gray-200'
                   }`}
                   title={`${cue.cue_type} @ ${cue.position_sec.toFixed(2)}s`}
                 >
@@ -316,20 +318,20 @@ export function Deck({
               <button
                 onClick={isPlaying ? stop : () => playFromCue()}
                 disabled={isLoading}
-                className={`px-2 py-1 text-xs rounded font-semibold transition-colors ${
+                className={`px-2 py-1 text-xs rounded font-medium transition-colors ${
                   isLoading
-                    ? 'bg-[#45475a] text-[#6c7086] cursor-wait'
+                    ? 'bg-gray-100 text-gray-400 cursor-wait'
                     : isPlaying
-                      ? 'bg-[#f38ba8] text-[#1e1e2e]'
-                      : 'bg-[#a6e3a1] text-[#1e1e2e]'
+                      ? 'bg-red-500 text-white'
+                      : 'bg-gray-900 text-white hover:bg-gray-700'
                 }`}
               >
-                {isLoading ? '⏳' : isPlaying ? '■' : '▶'}
+                {isLoading ? '…' : isPlaying ? '■' : '▶'}
               </button>
               <button
                 onClick={() => seekBars(-4)}
                 disabled={!track}
-                className='px-1.5 py-1 text-xs rounded font-mono bg-[#313244] text-[#cdd6f4] hover:bg-[#45475a] disabled:opacity-40'
+                className='px-1.5 py-1 text-xs rounded font-mono bg-gray-100 text-gray-600 hover:bg-gray-200 disabled:opacity-40 transition-colors'
                 title='4小節戻る'
               >
                 «4
@@ -337,17 +339,17 @@ export function Deck({
               <button
                 onClick={() => seekBars(4)}
                 disabled={!track}
-                className='px-1.5 py-1 text-xs rounded font-mono bg-[#313244] text-[#cdd6f4] hover:bg-[#45475a] disabled:opacity-40'
+                className='px-1.5 py-1 text-xs rounded font-mono bg-gray-100 text-gray-600 hover:bg-gray-200 disabled:opacity-40 transition-colors'
                 title='4小節進む'
               >
                 4»
               </button>
               <button
                 onClick={toggleLoop}
-                className={`px-2 py-1 text-xs rounded font-semibold transition-colors ${
+                className={`px-2 py-1 text-xs rounded font-medium transition-colors ${
                   isLooping
-                    ? 'bg-[#f9e2af] text-[#1e1e2e]'
-                    : 'bg-[#313244] text-[#6c7086] hover:bg-[#45475a] hover:text-[#cdd6f4]'
+                    ? 'bg-amber-400 text-white'
+                    : 'bg-gray-100 text-gray-500 hover:bg-gray-200'
                 }`}
                 title={`${previewBars}小節ループ`}
               >
@@ -360,7 +362,7 @@ export function Deck({
                 step={0.05}
                 value={volume}
                 onChange={(e) => handleVolumeChange(Number(e.target.value))}
-                className='flex-1 min-w-0 h-1 accent-[#89b4fa]'
+                className={`flex-1 min-w-0 h-1 ${isDeckA ? 'accent-sky-500' : 'accent-violet-500'}`}
                 title={`音量 ${Math.round(volume * 100)}%`}
               />
             </div>
@@ -378,7 +380,7 @@ export function Deck({
                   <button
                     key={bar}
                     onClick={() => playFromSeek(sec)}
-                    className='shrink-0 px-1.5 py-0.5 text-[10px] rounded font-mono bg-[#313244] text-[#cdd6f4] hover:bg-[#89b4fa] hover:text-[#1e1e2e] transition-colors'
+                    className='shrink-0 px-1.5 py-0.5 text-[10px] rounded font-mono bg-gray-100 text-gray-500 hover:bg-gray-900 hover:text-white transition-colors'
                     title={`小節 ${bar + 1}  (${formatTime(sec)})`}
                   >
                     {bar + 1}
