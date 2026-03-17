@@ -6,6 +6,7 @@ use self::{
     slice::{SliceArgs, SliceCommand},
     tag::list_mp3_tag,
 };
+use crate::server::run_server;
 use anyhow::Result;
 use clap::Parser;
 use rusqlite::Connection;
@@ -20,6 +21,13 @@ pub mod tag;
 pub mod utils;
 
 #[derive(Debug, clap::Parser)]
+pub struct ServeArgs {
+    /// Port to listen on
+    #[arg(long, default_value = "8080")]
+    port: u16,
+}
+
+#[derive(Debug, clap::Parser)]
 enum MixxxCli {
     Playlist(PlaylistArgs),
     Convert(ConvertArgs),
@@ -27,13 +35,19 @@ enum MixxxCli {
     Slice(SliceArgs),
     CreateMix(CreateMixArgs),
     Tag,
+    Serve(ServeArgs),
 }
 
-pub fn handle_commands() -> Result<()> {
+pub async fn handle_commands() -> Result<()> {
     let args = MixxxCli::try_parse()?;
 
     let db_path: String = std::env::var("MIXXX_DB_PATH")?;
     let db_path = PathBuf::from(db_path);
+
+    if let MixxxCli::Serve(args) = args {
+        return run_server(db_path, args.port).await;
+    }
+
     let conn = Connection::open(db_path)?;
 
     match args {
@@ -72,5 +86,6 @@ pub fn handle_commands() -> Result<()> {
             mix.execute(&args.out)
         }
         MixxxCli::Tag => list_mp3_tag(&conn),
+        MixxxCli::Serve(_) => unreachable!(),
     }
 }
