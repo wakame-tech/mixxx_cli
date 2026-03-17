@@ -78,6 +78,9 @@ function usePlaybackSlot() {
   // Deferred play — used when waiting for the other deck's next bar boundary
   const pendingTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   const [isPending, setIsPending] = useState(false)
+  // Synchronous occupation flag — set immediately in play/schedulePlay, cleared in stop.
+  // Avoids the React state-update lag when checking slot availability in rapid succession.
+  const isOccupiedRef = useRef(false)
 
   useEffect(() => {
     trackRef.current = track
@@ -139,6 +142,7 @@ function usePlaybackSlot() {
 
   const play = useCallback(
     (t: Track, s: number, playbackRate = 1.0) => {
+      isOccupiedRef.current = true
       if (location === t.location) {
         beatIntervalRef.current = t.bpm > 0 ? 60.0 / t.bpm : 1
         prevBeatIdxRef.current = null
@@ -159,6 +163,7 @@ function usePlaybackSlot() {
   )
 
   const stop = useCallback(() => {
+    isOccupiedRef.current = false
     // Cancel any deferred play
     if (pendingTimerRef.current != null) {
       clearTimeout(pendingTimerRef.current)
@@ -293,6 +298,7 @@ function usePlaybackSlot() {
    */
   const schedulePlay = useCallback(
     (t: Track, s: number, rate = 1.0, delayMs = 0) => {
+      isOccupiedRef.current = true
       if (pendingTimerRef.current != null) {
         clearTimeout(pendingTimerRef.current)
         pendingTimerRef.current = null
@@ -334,6 +340,7 @@ function usePlaybackSlot() {
     resetNudge,
     toggleEq,
     currentTimeSec: audio.currentTimeSec,
+    isOccupied: () => isOccupiedRef.current,
   }
 }
 
@@ -642,6 +649,7 @@ export const CandidateList = memo(function CandidateList() {
   // How many ms until the other slot's next bar boundary (returns 0 if not playing)
   const calcBarDelayMs = useCallback(
     (otherSlot: typeof slot1): number => {
+      // Only sync to a slot that is actually running audio (not loading/pending)
       if (!otherSlot.isPlaying || !otherSlot.track) return 0
       const otherBeatInterval =
         otherSlot.track.bpm > 0
@@ -672,7 +680,7 @@ export const CandidateList = memo(function CandidateList() {
         setLastBpm(track.bpm * existing.slot.playbackRate)
         return
       }
-      if (!s1.isPlaying) {
+      if (!s1.isOccupied()) {
         // Slot1 free — match slot2's BPM if playing, wait for slot2's next bar
         const rate =
           s2.isPlaying && s2.track
@@ -680,10 +688,12 @@ export const CandidateList = memo(function CandidateList() {
             : 1.0
         s1.schedulePlay(track, sec, rate, calcBarDelayMs(s2))
         setLastBpm(track.bpm * rate)
-      } else if (!s2.isPlaying) {
-        // Slot2 free — slot1 adjusts BPM, slot2 waits for slot1's next bar
-        const newRate1 = s1.track ? track.bpm / s1.track.bpm : 1.0
-        s1.changeRate(newRate1)
+      } else if (!s2.isOccupied()) {
+        // Slot2 free — slot1 adjusts BPM if actually playing, slot2 waits for slot1's next bar
+        if (s1.isPlaying && s1.track) {
+          const newRate1 = track.bpm / s1.track.bpm
+          s1.changeRate(newRate1)
+        }
         s2.schedulePlay(track, sec, 1.0, calcBarDelayMs(s1))
         setLastBpm(track.bpm)
       } else {
