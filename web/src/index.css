@@ -1,1 +1,9 @@
 @import "tailwindcss";
+
+@keyframes beat-flash {
+  0%   { opacity: 0.55; }
+  100% { opacity: 0; }
+}
+.beat-flash {
+  animation: beat-flash 0.18s ease-out forwards;
+}

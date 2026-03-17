@@ -364,13 +364,16 @@ const TrackStrip = memo(function TrackStrip({
   clearLoop,
 }: TrackStripProps) {
   const [localSec, setLocalSec] = useState(0)
+  const [beatKey, setBeatKey] = useState(0)
   const rafRef = useRef<number | null>(null)
   const prevSegRef = useRef(-1)
+  const prevBeatRef = useRef(-1)
 
   useEffect(() => {
     if (!isPlaying) {
       if (rafRef.current != null) cancelAnimationFrame(rafRef.current)
       prevSegRef.current = -1
+      prevBeatRef.current = -1
       setLocalSec(0)
       return
     }
@@ -382,6 +385,12 @@ const TrackStrip = memo(function TrackStrip({
       if (seg !== prevSegRef.current) {
         prevSegRef.current = seg
         setLocalSec(s)
+      }
+      // Beat-level flash: increment beatKey every beat
+      const beat = Math.floor(s / bi)
+      if (beat !== prevBeatRef.current) {
+        prevBeatRef.current = beat
+        setBeatKey((k) => k + 1)
       }
       rafRef.current = requestAnimationFrame(tick)
     }
@@ -471,7 +480,7 @@ const TrackStrip = memo(function TrackStrip({
               outline: isLooping ? `2px solid ${slotColor}` : undefined,
               outlineOffset: '-2px',
             }}
-            className={`shrink-0 text-[10px] font-mono border-r border-gray-200 transition-colors text-center ${
+            className={`relative shrink-0 text-[10px] font-mono border-r border-gray-200 transition-colors text-center ${
               isActive || isActiveCue
                 ? 'font-bold'
                 : hc
@@ -491,6 +500,12 @@ const TrackStrip = memo(function TrackStrip({
             }
           >
             {isLooping ? '⟳' : hc ? `H${hc.hotcue}` : i * gridBars + 1}
+            {isActive && (
+              <span
+                key={beatKey}
+                className='beat-flash pointer-events-none absolute inset-0 bg-white'
+              />
+            )}
           </button>
         )
       })}
