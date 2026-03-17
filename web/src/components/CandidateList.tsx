@@ -75,6 +75,9 @@ function usePlaybackSlot() {
     track: Track
     playbackRate: number
   } | null>(null)
+  // Deferred play — used when waiting for the other deck's next bar boundary
+  const pendingTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const [isPending, setIsPending] = useState(false)
 
   useEffect(() => {
     trackRef.current = track
@@ -156,6 +159,12 @@ function usePlaybackSlot() {
   )
 
   const stop = useCallback(() => {
+    // Cancel any deferred play
+    if (pendingTimerRef.current != null) {
+      clearTimeout(pendingTimerRef.current)
+      pendingTimerRef.current = null
+      setIsPending(false)
+    }
     audio.stop()
     setIsPlaying(false)
     setPlaybackRate(1.0)
@@ -272,9 +281,41 @@ function usePlaybackSlot() {
     [audio],
   )
 
+  // playRef — always points to the latest play function, used inside setTimeout callback
+  const playRef = useRef(play)
+  useEffect(() => {
+    playRef.current = play
+  }, [play])
+
+  /**
+   * Schedule play after delayMs. Cancels any previously pending play.
+   * delayMs === 0 starts immediately.
+   */
+  const schedulePlay = useCallback(
+    (t: Track, s: number, rate = 1.0, delayMs = 0) => {
+      if (pendingTimerRef.current != null) {
+        clearTimeout(pendingTimerRef.current)
+        pendingTimerRef.current = null
+      }
+      if (delayMs <= 10) {
+        setIsPending(false)
+        playRef.current(t, s, rate)
+      } else {
+        setIsPending(true)
+        pendingTimerRef.current = setTimeout(() => {
+          pendingTimerRef.current = null
+          setIsPending(false)
+          playRef.current(t, s, rate)
+        }, delayMs)
+      }
+    },
+    [], // stable — reads play via ref
+  )
+
   return {
     track,
     isPlaying,
+    isPending,
     sec,
     playbackRate,
     gain,
@@ -282,6 +323,7 @@ function usePlaybackSlot() {
     nudgeOffset,
     eqKill,
     play,
+    schedulePlay,
     stop,
     seekBars,
     changeRate,
@@ -582,36 +624,22 @@ export const CandidateList = memo(function CandidateList() {
     [],
   )
 
-  // Snap rawSec of newTrack to align with otherSlot's next bar boundary
-  const calcBarSyncSec = useCallback(
-    (
-      rawSec: number,
-      newTrack: Track,
-      newRate: number,
-      otherSlot: typeof slot1,
-    ): number => {
-      if (!otherSlot.isPlaying || !otherSlot.track) return rawSec
+  // How many ms until the other slot's next bar boundary (returns 0 if not playing)
+  const calcBarDelayMs = useCallback(
+    (otherSlot: typeof slot1): number => {
+      if (!otherSlot.isPlaying || !otherSlot.track) return 0
       const otherBeatInterval =
         otherSlot.track.bpm > 0
           ? 60.0 / (otherSlot.track.bpm * otherSlot.playbackRate)
           : 1
       const otherAnchor = otherSlot.track.hot_cues[0]?.position_sec ?? 0
       const tOther = otherSlot.currentTimeSec()
-      // gridBars小節 = gridBars*4拍 単位で同期
       const syncBeats = gridBars * 4
       const phaseBeats =
         ((tOther - otherAnchor) / otherBeatInterval) % syncBeats
       const beatsToNextBar =
         phaseBeats < 0.01 ? syncBeats : syncBeats - phaseBeats
-
-      const selfBeatInterval =
-        newTrack.bpm > 0 ? 60.0 / (newTrack.bpm * newRate) : 1
-      const selfAnchor = newTrack.hot_cues[0]?.position_sec ?? 0
-      const selfBarInterval = selfBeatInterval * syncBeats
-      const selfBarBoundary =
-        selfAnchor +
-        Math.ceil((rawSec - selfAnchor) / selfBarInterval) * selfBarInterval
-      return Math.max(0, selfBarBoundary - beatsToNextBar * selfBeatInterval)
+      return beatsToNextBar * otherBeatInterval * 1000
     },
     [gridBars],
   )
@@ -624,46 +652,36 @@ export const CandidateList = memo(function CandidateList() {
       const s2 = slot2Ref.current
       const existing = getSlot(track.id, track.location)
       if (existing) {
-        // Re-play in the same slot (seek / segment click) — apply bar sync with other slot
-        const otherSlot = existing.idx === 1 ? s2 : s1
-        const syncedSec = calcBarSyncSec(
-          sec,
-          track,
-          existing.slot.playbackRate,
-          otherSlot,
-        )
-        existing.slot.play(track, syncedSec, existing.slot.playbackRate)
+        // Re-seek in the same slot — immediate (already in sync)
+        existing.slot.play(track, sec, existing.slot.playbackRate)
         setLastBpm(track.bpm * existing.slot.playbackRate)
         return
       }
       if (!s1.isPlaying) {
-        // Slot1 free — if slot2 is playing, adjust slot1 to match slot2's effective BPM
+        // Slot1 free — match slot2's BPM if playing, wait for slot2's next bar
         const rate =
           s2.isPlaying && s2.track
             ? (s2.track.bpm * s2.playbackRate) / track.bpm
             : 1.0
-        const syncedSec = calcBarSyncSec(sec, track, rate, s2)
-        s1.play(track, syncedSec, rate)
+        s1.schedulePlay(track, sec, rate, calcBarDelayMs(s2))
         setLastBpm(track.bpm * rate)
       } else if (!s2.isPlaying) {
-        // Slot2 free — new track2 plays at 1.0, slot1 adjusts to match track2's BPM
+        // Slot2 free — slot1 adjusts BPM, slot2 waits for slot1's next bar
         const newRate1 = s1.track ? track.bpm / s1.track.bpm : 1.0
         s1.changeRate(newRate1)
-        const syncedSec = calcBarSyncSec(sec, track, 1.0, s1)
-        s2.play(track, syncedSec, 1.0)
+        s2.schedulePlay(track, sec, 1.0, calcBarDelayMs(s1))
         setLastBpm(track.bpm)
       } else {
-        // Both occupied — replace slot1; match slot2's effective BPM, bar-sync on slot2
+        // Both occupied — replace slot1; wait for slot2's next bar
         const rate =
           s2.isPlaying && s2.track
             ? (s2.track.bpm * s2.playbackRate) / track.bpm
             : 1.0
-        const syncedSec = calcBarSyncSec(sec, track, rate, s2)
-        s1.play(track, syncedSec, rate)
+        s1.schedulePlay(track, sec, rate, calcBarDelayMs(s2))
         setLastBpm(track.bpm * rate)
       }
     },
-    [getSlot, calcBarSyncSec],
+    [getSlot, calcBarDelayMs],
   )
 
   const previewPlay = useCallback(
@@ -859,7 +877,7 @@ export const CandidateList = memo(function CandidateList() {
             { slot: slot2, idx: 2, sc: '#8b5cf6' },
           ] as const
         ).map(({ slot, idx, sc }) => {
-          if (!slot.track) {
+          if (!slot.track && !slot.isPending) {
             return (
               <div
                 key={idx}
@@ -875,6 +893,32 @@ export const CandidateList = memo(function CandidateList() {
               </div>
             )
           }
+          if (!slot.track && slot.isPending) {
+            return (
+              <div
+                key={idx}
+                className='flex-1 flex items-center gap-2 px-2 py-1 min-w-0'
+              >
+                <span
+                  className='shrink-0 px-1.5 py-0.5 text-[10px] font-bold rounded text-white'
+                  style={{ background: sc }}
+                >
+                  {idx}
+                </span>
+                <span className='text-[10px] text-amber-600 font-medium animate-pulse'>
+                  次の小節頭で再生…
+                </span>
+                <button
+                  onClick={() => slot.stop()}
+                  className='shrink-0 ml-auto px-2 py-0.5 text-xs rounded font-medium bg-red-500 text-white hover:bg-red-600 transition-colors'
+                >
+                  ✕
+                </button>
+              </div>
+            )
+          }
+          // At this point slot.track is guaranteed non-null (both null branches returned above)
+          const slotTrack = slot.track!
           return (
             <div
               key={idx}
@@ -888,10 +932,10 @@ export const CandidateList = memo(function CandidateList() {
               </span>
               <div className='flex-1 min-w-0'>
                 <div className='text-xs text-gray-900 truncate font-semibold'>
-                  {slot.track.title}
+                  {slotTrack.title}
                 </div>
                 <div className='text-[10px] text-gray-500 font-mono'>
-                  {slot.track.bpm.toFixed(1)} BPM
+                  {slotTrack.bpm.toFixed(1)} BPM
                   {Math.abs(slot.playbackRate - 1) > 0.005 && (
                     <span className='text-amber-600 ml-1'>
                       ×{slot.playbackRate.toFixed(3)}
@@ -1005,7 +1049,7 @@ export const CandidateList = memo(function CandidateList() {
               })()}
               <button
                 onClick={() => slot.stop()}
-                disabled={!slot.isPlaying}
+                disabled={!slot.isPlaying && !slot.isPending}
                 className='shrink-0 px-2 py-0.5 text-xs rounded font-medium bg-red-500 text-white hover:bg-red-600 disabled:opacity-30 transition-colors'
               >
                 ■
