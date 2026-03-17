@@ -147,11 +147,11 @@ function usePlaybackSlot() {
         beatIntervalRef.current = t.bpm > 0 ? 60.0 / t.bpm : 1
         prevBeatIdxRef.current = null
         playbackRateRef.current = playbackRate
-        audio.play(s, playbackRate, gainRef.current)
-        setSec(s)
+        // Preserve accumulated nudge offset so beat-grid alignment is maintained across seeks
+        const seekSec = Math.max(0, s + nudgeOffsetRef.current)
+        audio.play(seekSec, playbackRate, gainRef.current)
+        setSec(seekSec)
         setPlaybackRate(playbackRate)
-        nudgeOffsetRef.current = 0
-        setNudgeOffset(0)
         setIsPlaying(true)
       } else {
         pendingPlayRef.current = { sec: s, track: t, playbackRate }
