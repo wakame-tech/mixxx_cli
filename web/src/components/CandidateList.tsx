@@ -386,15 +386,16 @@ const TrackStrip = memo(function TrackStrip({
     }
     const bi = t.bpm > 0 ? 60.0 / t.bpm : 1
     const barGroupSec = gridBars * 4 * bi
+    const anchor = t.hot_cues[0]?.position_sec ?? 0
     const tick = () => {
       const s = currentTimeSec()
-      const seg = Math.floor(s / barGroupSec)
+      const seg = s >= anchor ? Math.floor((s - anchor) / barGroupSec) : -1
       if (seg !== prevSegRef.current) {
         prevSegRef.current = seg
         setLocalSec(s)
       }
       // Beat-level flash: increment beatKey every beat
-      const beat = Math.floor(s / bi)
+      const beat = Math.floor((s - anchor) / bi)
       if (beat !== prevBeatRef.current) {
         prevBeatRef.current = beat
         setBeatKey((k) => k + 1)
@@ -409,8 +410,11 @@ const TrackStrip = memo(function TrackStrip({
 
   const bi = t.bpm > 0 ? 60.0 / t.bpm : 1
   const barGroupSec = gridBars * 4 * bi
-  const totalSegments = t.bpm > 0 ? Math.ceil(t.duration / barGroupSec) : 0
-  const currentSegment = isPlaying ? Math.floor(localSec / barGroupSec) : -1
+  const anchor = t.hot_cues[0]?.position_sec ?? 0
+  const totalSegments = t.bpm > 0 ? Math.ceil((t.duration - anchor) / barGroupSec) : 0
+  const currentSegment = isPlaying && localSec >= anchor
+    ? Math.floor((localSec - anchor) / barGroupSec)
+    : -1
   const currentCueHotcue = isPlaying
     ? t.hot_cues.reduce<{ hotcue: number; position_sec: number } | undefined>(
         (best, c) =>
@@ -425,18 +429,18 @@ const TrackStrip = memo(function TrackStrip({
   const segHotcue = useMemo(() => {
     const m = new Map<number, { hotcue: number; sec: number }>()
     for (const cue of t.hot_cues) {
-      const seg = Math.round(cue.position_sec / barGroupSec)
+      const seg = Math.round((cue.position_sec - anchor) / barGroupSec)
       const clamped = Math.max(0, Math.min(totalSegments, seg))
       const existing = m.get(clamped)
-      const distNew = Math.abs(cue.position_sec - clamped * barGroupSec)
+      const distNew = Math.abs(cue.position_sec - (anchor + clamped * barGroupSec))
       const distOld = existing
-        ? Math.abs(existing.sec - clamped * barGroupSec)
+        ? Math.abs(existing.sec - (anchor + clamped * barGroupSec))
         : Infinity
       if (distNew < distOld)
         m.set(clamped, { hotcue: cue.hotcue, sec: cue.position_sec })
     }
     return m
-  }, [t.hot_cues, barGroupSec, totalSegments])
+  }, [t.hot_cues, anchor, barGroupSec, totalSegments])
 
   return (
     <div
@@ -444,7 +448,7 @@ const TrackStrip = memo(function TrackStrip({
       style={{ scrollbarWidth: 'none' }}
     >
       {Array.from({ length: totalSegments + 1 }, (_, i) => {
-        const barSec = i * barGroupSec
+        const barSec = anchor + i * barGroupSec
         const hc = segHotcue.get(i)
         const isActive = currentSegment === i
         const isPast = isPlaying && i < currentSegment
