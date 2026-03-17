@@ -542,11 +542,11 @@ const TrackStrip = memo(function TrackStrip({
                 : isActive
                   ? `長押しでループ開始`
                   : hc
-                    ? `H${hc.hotcue} @ ${formatTime(hc.sec)}  (小節 ${(j + startSeg) * gridBars + 1})`
-                    : `小節 ${(j + startSeg) * gridBars + 1}  (${formatTime(barSec)})`
+                    ? `H${hc.hotcue} @ ${formatTime(hc.sec)}  (小節 ${j * gridBars + 1})`
+                    : `小節 ${j * gridBars + 1}  (${formatTime(barSec)})`
             }
           >
-            {isLooping ? '⟳' : hc ? `H${hc.hotcue}` : (j + startSeg) * gridBars + 1}
+            {isLooping ? '⟳' : hc ? `H${hc.hotcue}` : j * gridBars + 1}
             {isActive && (
               <span
                 key={beatKey}
@@ -698,8 +698,9 @@ export const CandidateList = memo(function CandidateList() {
       const otherAnchor = otherSlot.track.hot_cues[0]?.position_sec ?? 0
       const tOther = otherSlot.currentTimeSec()
       const syncBeats = gridBars * 4
-      const phaseBeats =
-        ((tOther - otherAnchor) / otherBeatInterval) % syncBeats
+      // Use ((x % n) + n) % n to handle negative phase (when playing before anchor)
+      const rawPhase = ((tOther - otherAnchor) / otherBeatInterval) % syncBeats
+      const phaseBeats = (rawPhase + syncBeats) % syncBeats
       const beatsToNextBar =
         phaseBeats < 0.01 ? syncBeats : syncBeats - phaseBeats
       return beatsToNextBar * otherBeatInterval * 1000
