@@ -375,6 +375,9 @@ const TrackStrip = memo(function TrackStrip({
   const rafRef = useRef<number | null>(null)
   const prevSegRef = useRef(-1)
   const prevBeatRef = useRef(-1)
+  // Long-press tracking
+  const longPressTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const longPressDidFireRef = useRef(false)
 
   useEffect(() => {
     if (!isPlaying) {
@@ -411,10 +414,12 @@ const TrackStrip = memo(function TrackStrip({
   const bi = t.bpm > 0 ? 60.0 / t.bpm : 1
   const barGroupSec = gridBars * 4 * bi
   const anchor = t.hot_cues[0]?.position_sec ?? 0
-  const totalSegments = t.bpm > 0 ? Math.ceil((t.duration - anchor) / barGroupSec) : 0
-  const currentSegment = isPlaying && localSec >= anchor
-    ? Math.floor((localSec - anchor) / barGroupSec)
-    : -1
+  const totalSegments =
+    t.bpm > 0 ? Math.ceil((t.duration - anchor) / barGroupSec) : 0
+  const currentSegment =
+    isPlaying && localSec >= anchor
+      ? Math.floor((localSec - anchor) / barGroupSec)
+      : -1
   const currentCueHotcue = isPlaying
     ? t.hot_cues.reduce<{ hotcue: number; position_sec: number } | undefined>(
         (best, c) =>
@@ -432,7 +437,9 @@ const TrackStrip = memo(function TrackStrip({
       const seg = Math.round((cue.position_sec - anchor) / barGroupSec)
       const clamped = Math.max(0, Math.min(totalSegments, seg))
       const existing = m.get(clamped)
-      const distNew = Math.abs(cue.position_sec - (anchor + clamped * barGroupSec))
+      const distNew = Math.abs(
+        cue.position_sec - (anchor + clamped * barGroupSec),
+      )
       const distOld = existing
         ? Math.abs(existing.sec - (anchor + clamped * barGroupSec))
         : Infinity
@@ -475,12 +482,37 @@ const TrackStrip = memo(function TrackStrip({
         return (
           <button
             key={i}
-            onClick={() => {
-              if (isActive) {
-                if (loop) clearLoop()
+            onPointerDown={(e) => {
+              e.currentTarget.setPointerCapture(e.pointerId)
+              longPressDidFireRef.current = false
+              longPressTimerRef.current = setTimeout(() => {
+                longPressDidFireRef.current = true
+                longPressTimerRef.current = null
+                // Long press: toggle loop on this cell
+                if (isLooping) clearLoop()
                 else setLoop(barSec, barSec + barGroupSec)
-              } else {
+              }, 400)
+            }}
+            onPointerUp={() => {
+              if (longPressTimerRef.current != null) {
+                clearTimeout(longPressTimerRef.current)
+                longPressTimerRef.current = null
+              }
+              if (!longPressDidFireRef.current) {
+                // Short press: always play from this cell's start
                 onPlay(t, barSec)
+              }
+            }}
+            onPointerLeave={() => {
+              if (longPressTimerRef.current != null) {
+                clearTimeout(longPressTimerRef.current)
+                longPressTimerRef.current = null
+              }
+            }}
+            onPointerCancel={() => {
+              if (longPressTimerRef.current != null) {
+                clearTimeout(longPressTimerRef.current)
+                longPressTimerRef.current = null
               }
             }}
             style={{
@@ -502,9 +534,9 @@ const TrackStrip = memo(function TrackStrip({
             }`}
             title={
               isLooping
-                ? `ループ中 — クリックで解除`
+                ? `ループ中 — 長押しで解除`
                 : isActive
-                  ? `クリックでループ開始`
+                  ? `長押しでループ開始`
                   : hc
                     ? `H${hc.hotcue} @ ${formatTime(hc.sec)}  (小節 ${i * gridBars + 1})`
                     : `小節 ${i * gridBars + 1}  (${formatTime(barSec)})`
